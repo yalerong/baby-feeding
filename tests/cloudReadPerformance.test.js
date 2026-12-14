@@ -79,10 +79,11 @@ for (const name of ['homeSummary', 'getRecords']) {
 
     const prior = { ...record(0), date: '2026-10-24' }
     previous.resolve({ data: [prior] })
-    day.resolve({ data: [record(1)] })
+    const water = { ...record(2), total: 0, waterMl: 25 }
+    day.resolve({ data: [record(1), water] })
     const result = plain(await request)
     assert.strictEqual(result.success, true)
-    assert.deepStrictEqual(name === 'homeSummary' ? result.records : result.data, [record(1)])
+    assert.deepStrictEqual(name === 'homeSummary' ? result.records : result.data, [record(1), water])
     assert.deepStrictEqual(result.prevFeeding, prior)
     if (name === 'homeSummary') {
       assert.strictEqual(result.review, null)

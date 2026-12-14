@@ -64,8 +64,102 @@ test('explicit stool picker changes still build the new description', async () =
   const env = world(original('稀，黄，少量，有奶瓣'))
   await env.page.loadRecord('record-1')
   env.page.bindStoolTextureChange({ detail: { value: '2' } })
-  env.page.bindStoolAmountChange({ detail: { value: '1' } })
+  env.page.bindStoolAmountChange({ detail: { value: String(env.page.data.stoolAmounts.indexOf('中')) } })
   assert.strictEqual(env.page.buildStoolDesc(), '成型，黄，中')
+})
+
+test('a stool-only entry saves and restores hard pellets, a very small amount and straining', async () => {
+  const { page, saves } = world()
+  page.setData({ isEdit: false, breastMilk: '' })
+  page.bindStoolChange({ detail: { value: true } })
+  assert.deepStrictEqual(page.data.stoolAmounts, ['极少', '少', '中', '多'])
+  page.bindStoolTextureChange({ detail: { value: String(page.data.stoolTextures.indexOf('硬颗粒')) } })
+  page.bindStoolColorChange({ detail: { value: '0' } })
+  page.bindStoolAmountChange({ detail: { value: '0' } })
+  assert.strictEqual(page.buildStoolDesc(), '硬颗粒，黄，极少')
+  page.bindStoolStrainingChange({ detail: { value: true } })
+  page.submit()
+  assert.strictEqual(saves[0].stoolDesc, '硬颗粒，黄，极少，排便费力')
+
+  const edit = world(original(saves[0].stoolDesc))
+  await edit.page.loadRecord('record-1')
+  const data = edit.page.data
+  assert.strictEqual(data.stoolTextures[data.stoolTextureIndex], '硬颗粒')
+  assert.strictEqual(data.stoolAmounts[data.stoolAmountIndex], '极少')
+  assert.strictEqual(data.stoolStraining, true)
+  edit.page.bindStoolAmountChange({ detail: { value: '1' } })
+  assert.strictEqual(edit.page.buildStoolDesc(), '硬颗粒，黄，少，排便费力')
+  edit.page.bindStoolStrainingChange({ detail: { value: false } })
+  assert.strictEqual(edit.page.buildStoolDesc(), '硬颗粒，黄，少')
+})
+
+test('marking straining alone keeps existing stool notes and does not confuse 少 with 极少', async () => {
+  const { page } = world(original('成型，黄，少，有奶瓣'))
+  await page.loadRecord('record-1')
+  assert.strictEqual(page.data.stoolAmounts[page.data.stoolAmountIndex], '少')
+  assert.strictEqual(page.data.stoolStraining, false)
+  page.bindStoolStrainingChange({ detail: { value: true } })
+  assert.strictEqual(page.buildStoolDesc(), '成型，黄，少，有奶瓣，排便费力')
+  const edit = world(original(page.buildStoolDesc()))
+  await edit.page.loadRecord('record-1')
+  edit.page.bindStoolStrainingChange({ detail: { value: false } })
+  assert.strictEqual(edit.page.buildStoolDesc(), '成型，黄，少，有奶瓣')
+})
+
+test('removing the straining marker keeps ranges, punctuation and spacing in free notes', async () => {
+  const note = '黄，2-3颗 稍干、见奶瓣,用时 10-15 分钟'
+  for (const desc of [note + '，排便费力', '排便费力，' + note, note.replace('黄，', '黄，排便费力，')]) {
+    const { page, saves } = world(original(desc))
+    await page.loadRecord('record-1')
+    page.bindStoolStrainingChange({ detail: { value: false } })
+    page.submit()
+    assert.strictEqual(saves[0].stoolDesc, note)
+  }
+})
+
+test('a milk-only change leaves water added or corrected on another device intact', async () => {
+  for (const previous of [{}, { waterMl: 0 }, { waterMl: 15 }]) {
+    const { page, saves } = world({ ...original(''), ...previous, formula: 100 })
+    await page.loadRecord('record-1')
+    page.bindFormulaInput({ detail: { value: '120' } })
+    page.submit()
+    assert.strictEqual(saves[0].formula, 120)
+    assert.ok(!('waterMl' in saves[0]), 'an untouched water field must be omitted from updates')
+    assert.strictEqual({ waterMl: 25, ...saves[0] }.waterMl, 25)
+  }
+})
+
+test('explicit water corrections are included in the update', async () => {
+  const { page, saves } = world({ ...original(''), waterMl: 15 })
+  await page.loadRecord('record-1')
+  page.bindWaterInput({ detail: { value: '35' } })
+  page.submit()
+  assert.strictEqual(saves[0].waterMl, 35)
+})
+
+test('water can be saved on its own right after a milk feed', () => {
+  const { page, saves } = world()
+  page.setData({ isEdit: false, breastMilk: '' })
+  page._dayFeedings = [{ date: page.data.date, time: '08:55', formula: 120 }]
+  page.bindWaterInput({ detail: { value: '25' } })
+  page.submit()
+  assert.strictEqual(saves[0].waterMl, 25)
+  assert.strictEqual(saves[0].total, 0)
+})
+
+test('editing water restores and clears milliliters without changing historical breast milk', async () => {
+  const { page, saves } = world({ ...original('硬颗粒，极少'), breastMilk: 80, waterMl: 25 })
+  await page.loadRecord('record-1')
+  assert.strictEqual(page.data.waterMl, '25')
+  assert.strictEqual(page.data.showBreastMilk, true)
+  page.bindWaterInput({ detail: { value: '-2' } })
+  page.submit()
+  assert.strictEqual(saves.length, 0)
+  page.bindWaterInput({ detail: { value: '' } })
+  page.submit()
+  assert.strictEqual(saves[0].waterMl, 0)
+  assert.strictEqual(saves[0].total, 80)
+  assert.strictEqual(saves[0].stoolDesc, '硬颗粒，极少')
 })
 
 test('a delayed successful save cannot navigate away from a different page', async () => {

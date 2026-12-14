@@ -8,6 +8,20 @@ const pageSnapshot = require('../../utils/pageSnapshot.js')
 const menuStorage = require('../../utils/menuStorage.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
+const strainingLabel = '排便费力'
+// 保留分隔符，避免取消标记时把自由备注里的“2-3颗”拆开。
+const splitStoolDesc = desc => desc.split(/([,，\-、\s]+)/)
+
+function updateStraining(desc, enabled) {
+  const parts = splitStoolDesc(desc)
+  if (parts.includes(strainingLabel) === enabled) return desc
+  if (enabled) return [desc, strainingLabel].filter(Boolean).join('，')
+  // 仅删标记和它前面的分隔符。标记在开头时删后面的分隔符。
+  for (let i = parts.length - 1; i >= 0; i -= 2) {
+    if (parts[i] === strainingLabel) parts.splice(Math.max(0, i - 1), 2)
+  }
+  return parts.join('')
+}
 
 Page({
   data: {
@@ -16,13 +30,16 @@ Page({
     date: '',
     time: '',
     breastMilk: '',
+    showBreastMilk: false,
     formula: '',
+    waterMl: '',
     stool: false,
     stoolDesc: '',
     total: 0,
-    stoolTextures: ['稀', '稠', '成型'],
+    stoolTextures: ['稀', '稠', '成型', '硬颗粒'],
     stoolColors: ['黄', '非黄色'],
-    stoolAmounts: ['少', '中', '多'],
+    stoolAmounts: ['极少', '少', '中', '多'],
+    stoolStraining: false,
     stoolTextureIndex: -1,
     stoolColorIndex: -1,
     stoolAmountIndex: -1,
@@ -170,25 +187,20 @@ Page({
         this._originalRecord = r
         this._stoolDescChanged = false
         const stoolDesc = r.stoolDesc || ''
-        let stoolTextureIndex = -1
-        let stoolColorIndex = -1
-        let stoolAmountIndex = -1
-        if (stoolDesc) {
-          const parts = stoolDesc.split(/[,，\-、\s]+/).filter(Boolean)
-          stoolTextureIndex = this.data.stoolTextures.findIndex(value => parts.includes(value))
-          stoolColorIndex = this.data.stoolColors.findIndex(value => parts.includes(value))
-          stoolAmountIndex = this.data.stoolAmounts.findIndex(value => parts.includes(value))
-        }
+        const parts = splitStoolDesc(stoolDesc)
         this.setData({
           date: r.date,
           time: r.time,
           breastMilk: r.breastMilk > 0 ? String(r.breastMilk) : '',
+          showBreastMilk: r.breastMilk > 0,
           formula: r.formula > 0 ? String(r.formula) : '',
+          waterMl: r.waterMl > 0 ? String(r.waterMl) : '',
           stool: r.stool,
           stoolDesc,
-          stoolTextureIndex,
-          stoolColorIndex,
-          stoolAmountIndex,
+          stoolTextureIndex: this.data.stoolTextures.findIndex(value => parts.includes(value)),
+          stoolColorIndex: this.data.stoolColors.findIndex(value => parts.includes(value)),
+          stoolAmountIndex: this.data.stoolAmounts.findIndex(value => parts.includes(value)),
+          stoolStraining: parts.includes(strainingLabel),
           total: r.total || 0,
           solidFood: !!r.solidFood,
           solidFoodDishId: r.solidFoodDishId || '',
@@ -340,6 +352,10 @@ Page({
     })
   },
 
+  bindWaterInput(e) {
+    this.setData({ waterMl: e.detail.value })
+  },
+
   bindStoolChange(e) {
     this.setData({ stool: e.detail.value })
   },
@@ -467,12 +483,20 @@ Page({
     this.setData({ stoolAmountIndex: parseInt(e.detail.value) })
   },
 
+  bindStoolStrainingChange(e) {
+    this.setData({ stoolStraining: e.detail.value })
+  },
+
   buildStoolDesc() {
-    if (this.data.isEdit && this._originalRecord && !this._stoolDescChanged) return this.data.stoolDesc
-    const texture = this.data.stoolTextures[this.data.stoolTextureIndex] || ''
-    const color = this.data.stoolColors[this.data.stoolColorIndex] || ''
-    const amount = this.data.stoolAmounts[this.data.stoolAmountIndex] || ''
+    const { stoolDesc, stoolStraining } = this.data
+    if (this.data.isEdit && this._originalRecord && !this._stoolDescChanged) {
+      return updateStraining(stoolDesc, stoolStraining)
+    }
+    const texture = this.data.stoolTextures[this.data.stoolTextureIndex]
+    const color = this.data.stoolColors[this.data.stoolColorIndex]
+    const amount = this.data.stoolAmounts[this.data.stoolAmountIndex]
     const parts = [texture, color, amount].filter(Boolean)
+    if (stoolStraining) parts.push(strainingLabel)
     return parts.join('，')
   },
 
@@ -490,6 +514,11 @@ Page({
 
     const breast = parseFloat(this.data.breastMilk) || 0
     const formula = parseFloat(this.data.formula) || 0
+    const waterMl = feedingAudit.parseWaterMl(this.data.waterMl)
+    if (waterMl === null) {
+      wx.showToast({ title: '饮水量请填非负整数', icon: 'none' })
+      return
+    }
     const solidFoodPayload = solidFood.normalize({
       enabled: this.data.solidFood,
       dishId: this.data.solidFoodDishId,
@@ -502,8 +531,8 @@ Page({
       return
     }
 
-    if (breast === 0 && formula === 0 && !this.data.stool && !solidFoodPayload.solidFood && this.data.images.length === 0) {
-      wx.showToast({ title: '请至少填写奶量、大便、辅食或照片', icon: 'none' })
+    if (breast === 0 && formula === 0 && waterMl === 0 && !this.data.stool && !solidFoodPayload.solidFood && this.data.images.length === 0) {
+      wx.showToast({ title: '请至少填写一项记录', icon: 'none' })
       return
     }
 
@@ -520,8 +549,12 @@ Page({
       solidFoodFoods: solidFoodPayload.solidFood ? solidFood.normalizeFoods(this.data.solidFoodFoods) : [],
       images: this.data.images.slice(0, 3)
     }
+    // 没改水量时省略该字段，避免覆盖家人在另一台设备上补录的水量。
+    if (!this.data.isEdit || waterMl !== (this._originalRecord.waterMl || 0)) {
+      payload.waterMl = waterMl
+    }
 
-    const nearest = feedingAudit.nearestFeeding(this._dayFeedings, payload)
+    const nearest = payload.total > 0 && feedingAudit.nearestFeeding(this._dayFeedings, payload)
     if (!this.data.isEdit && nearest && feedingAudit.isPossibleDuplicate(nearest.minutes)) {
       wx.showModal({
         title: '可能重复记录',

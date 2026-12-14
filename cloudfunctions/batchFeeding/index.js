@@ -2,7 +2,7 @@ const cloud = require('wx-server-sdk')
 const crypto = require('crypto')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
-const { normalizeMilk } = require('./milkValidation.js')
+const { normalizeMilk, normalizeWaterMl } = require('./milkValidation.js')
 
 const MAX_ITEMS = 100
 
@@ -29,12 +29,15 @@ exports.main = async (event) => {
     if (!r || typeof r !== 'object') return { success: false, error: 'valid records required' }
     const milk = normalizeMilk(r)
     if (!milk) return { success: false, error: 'finite non-negative milk quantities required' }
+    const waterMl = normalizeWaterMl(r.waterMl)
+    if (waterMl === null) return { success: false, error: 'non-negative integer waterMl required' }
     docs.push({
       ...(requestId ? { _id: 'feeding_' + crypto.createHash('sha256').update(JSON.stringify([familyCode, requestId, docs.length])).digest('hex') } : {}),
       familyCode,
       date: r.date,
       time: r.time,
       ...milk,
+      waterMl,
       stool: Boolean(r.stool),
       stoolDesc: r.stoolDesc || '',
       createBy: OPENID || '',
@@ -58,7 +61,9 @@ exports.main = async (event) => {
       try {
         const saved = await Promise.all(docs.map(doc => db.collection('feeding_records').doc(doc._id).get()))
         const fields = ['familyCode', 'date', 'time', 'breastMilk', 'formula', 'total', 'stool', 'stoolDesc']
-        if (saved.every((result, index) => result.data && fields.every(field => result.data[field] === docs[index][field]))) {
+        if (saved.every(({ data }, index) => data &&
+          normalizeWaterMl(data.waterMl) === docs[index].waterMl &&
+          fields.every(field => data[field] === docs[index][field]))) {
           return { success: true, count: docs.length, ids: docs.map(doc => doc._id) }
         }
       } catch (readError) { /* 无法确认整批已提交时，保留原失败结果，重试仍使用相同 ID。 */ }

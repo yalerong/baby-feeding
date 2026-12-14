@@ -63,6 +63,17 @@ assert.ok(drawing.labels.includes('母乳') && drawing.labels.includes('奶粉')
 assert.ok(drawing.labels.includes('0'), 'y axis starts at zero')
 console.log('ok - stats chart scales the canvas, draws legend and bars, and maps hit areas')
 
+const { page: formulaPage, drawing: formulaDrawing } = makePage({ selectedChartItem: { date: '2026-10-02' } })
+formulaPage.drawChart([{ ...days[1], waterMl: 35 }, { date: '2026-10-03', total: 0, formula: 0, breast: 0, waterMl: 50 }])
+assert.ok(!formulaDrawing.labels.some(label => label.startsWith('母乳')))
+assert.ok(formulaDrawing.labels.includes('奶粉 150'))
+assert.deepStrictEqual(formulaDrawing.fills.map(fill => fill.color),
+  ['#FFBA33', 'rgba(50, 50, 50, 0.92)', 'rgba(50, 50, 50, 0.92)'], 'only the formula bar, tooltip and its arrow are drawn')
+assert.strictEqual(formulaPage.data.chartHitAreas[0].data.waterMl, 35)
+assert.strictEqual(formulaPage.data.chartHitAreas[1].data.typeLabel, '饮水')
+assert.strictEqual(formulaPage.data.chartHitAreas[1].data.value, 50)
+console.log('ok - formula and water days retain water separately and omit empty breast labels')
+
 // 空数据要清掉上一次的命中区与选中项，避免图表空了还能点出 tooltip
 const { page: emptyPage } = makePage()
 emptyPage.data.chartHitAreas = [{ x: 1, y: 1 }]

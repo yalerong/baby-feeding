@@ -80,6 +80,35 @@ async function test(name, fn) {
 }
 
 ;(async () => {
+  await test('water totals survive month drill-down and chart selection without changing milk averages', async () => {
+    const world = makeWorld(), page = world.page({ range: 'all' })
+    page.onShow()
+    await flush()
+    world.resolve(0, [
+      { date: '2026-10-24', waterMl: 50, total: 0, breast: 0, formula: 0 },
+      { ...daily('2026-10-23'), waterMl: 25 },
+      daily('2026-09-30')
+    ])
+    await flush()
+    assert.strictEqual(page.data.stats.totalWaterMl, 75)
+    assert.strictEqual(page.data.stats.totalMilk, 1200)
+    assert.deepStrictEqual(page.data.monthList.map(m => [m.month, m.days, m.waterMl]), [
+      ['2026-10', 2, 75], ['2026-09', 1, 0]
+    ])
+    page.onMonthTap({ currentTarget: { dataset: { month: '2026-10' } } })
+    assert.deepStrictEqual(page.data.displayDailyStats.map(day => day.waterMl), [25, 50])
+    assert.strictEqual(page.data.stats.totalCount, 5)
+    assert.deepStrictEqual(page.data.avgStats, { days: 1, milk: 600, breast: 300, formula: 300 })
+    page.data.chartHitAreas = [page.createHitArea(0, 0, 20, 20, page._dailyStats[1])]
+    page.onChartTap({ detail: { x: 10, y: 10 } })
+    assert.strictEqual(page.data.selectedChartItem.waterMl, 50)
+    assert.strictEqual(page.data.stats.totalWaterMl, 50)
+    assert.strictEqual(page.data.stats.totalMilk, 0)
+    assert.strictEqual(page.data.avgStats.days, 0)
+    page.backToMonthList()
+    assert.strictEqual(page.data.stats.totalWaterMl, 75)
+  })
+
   await test('all-time stats send monthly summaries rather than three full daily arrays', async () => {
     const world = makeWorld(), page = world.page({ range: 'all' })
     const rows = Array.from({ length: 365 }, (_, i) => daily(new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10)))

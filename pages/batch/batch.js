@@ -11,7 +11,8 @@ Page({
     maxRows: MAX_ROWS,
     saving: false,
     validCount: 0,
-    validTotal: 0
+    validTotal: 0,
+    validWaterMl: 0
   },
 
   onLoad() {
@@ -66,7 +67,7 @@ Page({
   createEmptyRows(n) {
     const rows = []
     for (let i = 0; i < n; i++) {
-      rows.push({ time: '', breastMilk: '', formula: '', stool: false, stoolDesc: '' })
+      rows.push({ time: '', breastMilk: '', formula: '', waterMl: '', stool: false, stoolDesc: '' })
     }
     return rows
   },
@@ -82,7 +83,7 @@ Page({
       wx.showToast({ title: `每次最多保存${MAX_ROWS}条`, icon: 'none' })
       return
     }
-    rows.push({ time: '', breastMilk: '', formula: '', stool: false, stoolDesc: '' })
+    rows.push(...this.createEmptyRows(1))
     this.setData({ rows })
     this.calcPreview()
   },
@@ -105,10 +106,10 @@ Page({
     this.calcPreview()
   },
 
-  bindBreastInput(e) {
+  bindWaterInput(e) {
     const index = e.currentTarget.dataset.index
     const rows = this.data.rows
-    rows[index].breastMilk = e.detail.value
+    rows[index].waterMl = e.detail.value
     this.setData({ rows })
     this.calcPreview()
   },
@@ -139,15 +140,18 @@ Page({
   calcPreview() {
     let count = 0
     let total = 0
+    let validWaterMl = 0
     this.data.rows.forEach(r => {
       const breast = parseFloat(r.breastMilk) || 0
       const formula = parseFloat(r.formula) || 0
-      if (r.time && (breast > 0 || formula > 0 || r.stool)) {
+      const waterMl = feedingAudit.parseWaterMl(r.waterMl)
+      if (r.time && waterMl !== null && (breast > 0 || formula > 0 || waterMl > 0 || r.stool)) {
         count++
         total += breast + formula
+        validWaterMl += waterMl
       }
     })
-    this.setData({ validCount: count, validTotal: total })
+    this.setData({ validCount: count, validTotal: total, validWaterMl })
   },
 
   submitBatch() {
@@ -170,13 +174,23 @@ Page({
         wx.showToast({ title: '奶量需为大于等于0的数字', icon: 'none' })
         return
       }
-      if (r.time && (breast > 0 || formula > 0 || r.stool)) {
+      const waterMl = feedingAudit.parseWaterMl(r.waterMl)
+      if (waterMl === null) {
+        wx.showToast({ title: '饮水量请填非负整数', icon: 'none' })
+        return
+      }
+      if (waterMl > 0 && !r.time) {
+        wx.showToast({ title: '请选择饮水时间', icon: 'none' })
+        return
+      }
+      if (r.time && (breast > 0 || formula > 0 || waterMl > 0 || r.stool)) {
         validRows.push({
           date: this.data.date,
           time: r.time,
           breastMilk: breast,
           formula: formula,
           total: breast + formula,
+          waterMl,
           stool: r.stool,
           stoolDesc: r.stoolDesc.trim()
         })

@@ -13,7 +13,7 @@ async function fetchAll(conditions) {
   while (true) {
     const res = await db.collection('feeding_records')
       .where(conditions)
-      .field({ date: true, time: true, _id: true, breastMilk: true, formula: true, stool: true, solidFood: true, solidFoodGrams: true })
+      .field({ date: true, time: true, _id: true, breastMilk: true, formula: true, waterMl: true, stool: true, solidFood: true, solidFoodGrams: true })
       .orderBy('date', 'desc')
       .orderBy('time', 'desc')
       // 同一天同一分钟可能有多条记录，补 _id 作为最终排序键，避免翻页时重复或漏记录
@@ -53,6 +53,7 @@ exports.main = async (event) => {
     const dayMap = {}
     let totalCount = 0
     let totalMilk = 0
+    let totalWaterMl = 0
     let totalBreast = 0
     let totalStool = 0
     let totalSolid = 0
@@ -61,7 +62,7 @@ exports.main = async (event) => {
     list.forEach(item => {
       const d = item.date
       if (!dayMap[d]) {
-        dayMap[d] = { date: d, count: 0, feedingCount: 0, breast: 0, formula: 0, total: 0, stool: 0, stoolCount: 0, solidCount: 0, solidGrams: 0 }
+        dayMap[d] = { date: d, count: 0, feedingCount: 0, breast: 0, formula: 0, total: 0, waterMl: 0, stool: 0, stoolCount: 0, solidCount: 0, solidGrams: 0 }
       }
       const breastMilk = Number(item.breastMilk) || 0
       const formulaMilk = Number(item.formula) || 0
@@ -74,6 +75,10 @@ exports.main = async (event) => {
       dayMap[d].breast += breastMilk
       dayMap[d].formula += formulaMilk
       dayMap[d].total += milkTotal
+      if (Number.isSafeInteger(item.waterMl) && item.waterMl > 0) {
+        dayMap[d].waterMl += item.waterMl
+        totalWaterMl += item.waterMl
+      }
       if (item.stool) {
         dayMap[d].stool += 1
         dayMap[d].stoolCount += 1
@@ -101,7 +106,7 @@ exports.main = async (event) => {
 
     return {
       success: true,
-      stats: { totalCount, totalMilk, totalBreast, totalStool, totalSolid, totalSolidGrams, ratio },
+      stats: { totalCount, totalMilk, totalWaterMl, totalBreast, totalStool, totalSolid, totalSolidGrams, ratio },
       dailyStats
     }
   } catch (err) {
@@ -111,7 +116,7 @@ exports.main = async (event) => {
 }
 
 function empty() {
-  return { totalCount: 0, totalMilk: 0, totalBreast: 0, totalStool: 0, totalSolid: 0, totalSolidGrams: 0, ratio: '0%' }
+  return { totalCount: 0, totalMilk: 0, totalWaterMl: 0, totalBreast: 0, totalStool: 0, totalSolid: 0, totalSolidGrams: 0, ratio: '0%' }
 }
 
 function pad(n) {
