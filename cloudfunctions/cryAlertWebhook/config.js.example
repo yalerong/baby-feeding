@@ -1,6 +1,7 @@
 module.exports = {
   templateId: 'YOUR_CRY_ALERT_TEMPLATE_ID',
-  webhookSecret: 'replace-with-a-long-random-secret',
+  // 在本地 config.js 填入随机生成的密钥。留空时不发送提醒。
+  webhookSecret: '',
   cooldownSeconds: 300,
   miniprogramState: 'developer',
 

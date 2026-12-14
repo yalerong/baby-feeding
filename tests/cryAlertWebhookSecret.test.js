@@ -3,10 +3,11 @@ const Module = require('module')
 const path = require('path')
 
 const entry = path.resolve(__dirname, '../cloudfunctions/cryAlertWebhook/index.js')
-const configPath = path.resolve(__dirname, '../cloudfunctions/cryAlertWebhook/config')
+const example = require('../cloudfunctions/cryAlertWebhook/config.js.example')
 
-function loadWebhook(webhookSecret) {
+function loadWebhook(webhookSecret, configError) {
   const sent = []
+  const reads = []
   const cloud = {
     DYNAMIC_CURRENT_ENV: 'test',
     init() {},
@@ -15,7 +16,10 @@ function loadWebhook(webhookSecret) {
       serverDate: () => new Date(),
       collection: () => ({
         doc: () => ({
-          get: async () => ({ data: { openid: 'o1', remainingQuota: 5 } }),
+          get: async () => {
+            reads.push('subscriber')
+            return { data: { openid: 'o1', remainingQuota: 5 } }
+          },
           update: async () => ({})
         })
       })
@@ -25,16 +29,30 @@ function loadWebhook(webhookSecret) {
   const originalLoad = Module._load
   Module._load = function (request, parent, isMain) {
     if (request === 'wx-server-sdk') return cloud
-    if (request === './config') return { webhookSecret, templateId: 't', templateFields: {} }
+    if (request === './config') {
+      if (configError) throw configError
+      return { webhookSecret, templateId: 't', templateFields: {} }
+    }
     return originalLoad.call(this, request, parent, isMain)
   }
   try {
     delete require.cache[entry]
-    delete require.cache[configPath]
-    return { main: require(entry).main, sent }
+    return { main: require(entry).main, sent, reads }
   } finally {
     Module._load = originalLoad
   }
+}
+
+function post(secret) {
+  return { httpMethod: 'POST', body: JSON.stringify({ secret }) }
+}
+
+async function expectDenied(webhook, value) {
+  const result = await webhook.main(post(value))
+  assert.strictEqual(result.statusCode, 401)
+  assert.deepStrictEqual(JSON.parse(result.body), { success: false, error: 'UNAUTHORIZED' })
+  assert.strictEqual(webhook.reads.length, 0)
+  assert.strictEqual(webhook.sent.length, 0)
 }
 
 async function run() {
@@ -52,6 +70,27 @@ async function run() {
   assert.strictEqual((await webhook.main({ secret: 's3cret' })).success, true)
   assert.strictEqual(webhook.sent.length, 1)
   console.log('ok - accepts only the configured webhook secret')
+
+  const placeholder = 'replace-with-a-long-random-secret'
+  for (const secret of [undefined, null, '', '   ', placeholder, 123, true, ['test']]) {
+    await expectDenied(loadWebhook(secret), secret)
+  }
+  assert.strictEqual(example.webhookSecret, '')
+  console.log('ok - missing, blank, placeholder and invalid configurations never authorize HTTP requests')
+
+  const valid = loadWebhook('test-only')
+  for (const value of [undefined, null, 'wrong', ['test-only'], { toString: null }]) {
+    await expectDenied(valid, value)
+  }
+  assert.strictEqual((await valid.main(post('test-only'))).statusCode, 200)
+  assert.strictEqual(valid.sent.length, 1)
+  console.log('ok - HTTP only accepts the exact string and rejects malformed input before subscriber lookup')
+
+  const missing = name => Object.assign(new Error("Cannot find module '" + name + "'"), { code: 'MODULE_NOT_FOUND' })
+  await expectDenied(loadWebhook(undefined, missing('./config')), 'test-only')
+  assert.throws(() => loadWebhook(undefined, missing('./other')), /other/)
+  assert.throws(() => loadWebhook(undefined, new SyntaxError('broken config')), SyntaxError)
+  console.log('ok - missing config disables the endpoint without hiding unrelated errors')
 }
 
 run().catch(err => { console.error(err); process.exit(1) })

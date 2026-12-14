@@ -1,6 +1,12 @@
 const crypto = require('crypto')
 const cloud = require('wx-server-sdk')
-const config = require('./config')
+let config = {}
+try {
+  config = require('./config')
+} catch (err) {
+  // 未部署本地配置时禁用提醒，配置文件内部的加载错误仍需暴露。
+  if (err.code !== 'MODULE_NOT_FOUND' || !err.message.startsWith("Cannot find module './config'")) throw err
+}
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
@@ -30,9 +36,12 @@ function requestBody(event) {
 }
 
 function secretMatches(value) {
-  if (!config.webhookSecret) return false
-  const actual = Buffer.from(String(value || ''))
-  const expected = Buffer.from(String(config.webhookSecret || ''))
+  const secret = config && config.webhookSecret
+  if (typeof secret !== 'string' || typeof value !== 'string') return false
+  // 旧版示例中的公开占位值不能作为有效密钥。
+  if (!secret.trim() || secret.trim() === 'replace-with-a-long-random-secret') return false
+  const actual = Buffer.from(value)
+  const expected = Buffer.from(secret)
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected)
 }
 

@@ -83,7 +83,7 @@ module.exports = {
 
 `initFamily` 是历史初始化脚本，日常不需要部署。旧 `fixDates`、`fixFamilyCode` 入口已停用，避免误调用后跨家庭改写记录；若以前部署过这两个函数，需要上传当前停用版本。
 
-如需使用哭声订阅提醒，再部署 `cryAlertSubscription` 和 `cryAlertWebhook`，并按各自的 `config.js.example` 配置密钥与模板。
+如需使用哭声订阅提醒，先将 `cryAlertSubscription` 和 `cryAlertWebhook` 目录下各自的 `config.js.example` 复制为同目录的 `config.js`，填写模板信息，在后者设置独立的随机密钥，再部署这两个函数。Webhook 缺少配置、密钥为空或沿用旧示例占位值时，HTTP 请求将返回 401。请勿提交实际配置。
 
 > 首页的「哭声提醒」入口默认关闭（`pages/index/index.js` 的 `cryAlertEnabled`）。如需启用，完成对应云端配置后将其改为 `true`，再重新编译前端。
 
@@ -92,7 +92,7 @@ module.exports = {
 - 本轮数据一致性修复需更新前端，并部署 `addRecord`、`updateRecord`、`batchFeeding`、`batchVaccine`、`foodTrial`、`weeklyMenu`、`homeSummary`、`supplement`。`addRecord`、`updateRecord`、`batchFeeding` 目录新增的 `milkValidation.js` 也需一并上传。已有重复菜单或疫苗记录不会自动删除，以保留家长填写的信息。
 - 家人查看照片需要同时更新小程序前端并部署 `getRecords`（包含新增的 `photoUrls.js`）。照片仍保存原始 fileID；展示时由云函数读取当前家庭记录，为本应用 `feeding-photos/` 目录下的照片生成短期 HTTPS 链接。原有照片无需重新上传，加载失败时会受控刷新链接。
 - 更新前端后重新编译；本次云端读取优化还需要部署 `homeSummary`、`getRecords`、`getStats`。推送 GitHub 只更新仓库，Actions 只运行测试，不会自动部署微信云函数。
-- 仅更新已有函数代码时可使用开发者工具的代码增量部署，避免无意重新安装 `wx-server-sdk: latest`。首次部署仍需安装依赖。
+- 云函数的直接依赖 `wx-server-sdk` 已固定为 `4.0.2`。首次部署或切换 SDK 版本时，请选择云端安装依赖。仅增量更新代码不会替换已安装的 SDK。升级后请在测试环境验证相关功能。
 - 菜单草稿和跳转快照现按家庭与周隔离。无法确认归属的旧格式数据原样保留，但不会自动读入当前家庭；升级前有未保存菜单时，应先在旧版保存。
 - `config.local.js`、`project.private.config.json` 和运行状态目录 `.omx/` 不提交到 Git。仓库不包含可直接使用的个人云环境或家庭码。
 
