@@ -106,6 +106,37 @@ test('marking straining alone keeps existing stool notes and does not confuse �
   assert.strictEqual(edit.page.buildStoolDesc(), '成型，黄，少，有奶瓣')
 })
 
+test('removing the straining marker keeps ranges, punctuation and spacing in free notes', async () => {
+  const note = '黄，2-3颗 稍干、见奶瓣,用时 10-15 分钟'
+  for (const desc of [note + '，排便费力', '排便费力，' + note, note.replace('黄，', '黄，排便费力，')]) {
+    const { page, saves } = world(original(desc))
+    await page.loadRecord('record-1')
+    page.bindStoolStrainingChange({ detail: { value: false } })
+    page.submit()
+    assert.strictEqual(saves[0].stoolDesc, note)
+  }
+})
+
+test('a milk-only change leaves water added or corrected on another device intact', async () => {
+  for (const previous of [{}, { waterMl: 0 }, { waterMl: 15 }]) {
+    const { page, saves } = world({ ...original(''), ...previous, formula: 100 })
+    await page.loadRecord('record-1')
+    page.bindFormulaInput({ detail: { value: '120' } })
+    page.submit()
+    assert.strictEqual(saves[0].formula, 120)
+    assert.ok(!('waterMl' in saves[0]), 'an untouched water field must be omitted from updates')
+    assert.strictEqual({ waterMl: 25, ...saves[0] }.waterMl, 25)
+  }
+})
+
+test('explicit water corrections are included in the update', async () => {
+  const { page, saves } = world({ ...original(''), waterMl: 15 })
+  await page.loadRecord('record-1')
+  page.bindWaterInput({ detail: { value: '35' } })
+  page.submit()
+  assert.strictEqual(saves[0].waterMl, 35)
+})
+
 test('water can be saved on its own right after a milk feed', () => {
   const { page, saves } = world()
   page.setData({ isEdit: false, breastMilk: '' })

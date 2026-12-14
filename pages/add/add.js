@@ -9,7 +9,19 @@ const menuStorage = require('../../utils/menuStorage.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 const strainingLabel = '排便费力'
-const splitStoolDesc = desc => desc.split(/[,，\-、\s]+/).filter(Boolean)
+// 保留分隔符，避免取消标记时把自由备注里的“2-3颗”拆开。
+const splitStoolDesc = desc => desc.split(/([,，\-、\s]+)/)
+
+function updateStraining(desc, enabled) {
+  const parts = splitStoolDesc(desc)
+  if (parts.includes(strainingLabel) === enabled) return desc
+  if (enabled) return [desc, strainingLabel].filter(Boolean).join('，')
+  // 仅删标记和它前面的分隔符。标记在开头时删后面的分隔符。
+  for (let i = parts.length - 1; i >= 0; i -= 2) {
+    if (parts[i] === strainingLabel) parts.splice(Math.max(0, i - 1), 2)
+  }
+  return parts.join('')
+}
 
 Page({
   data: {
@@ -477,18 +489,13 @@ Page({
 
   buildStoolDesc() {
     const { stoolDesc, stoolStraining } = this.data
-    let parts
     if (this.data.isEdit && this._originalRecord && !this._stoolDescChanged) {
-      // 只切换费力标记时，保留批量录入的自由描述。
-      parts = splitStoolDesc(stoolDesc)
-      if (parts.includes(strainingLabel) === stoolStraining) return stoolDesc
-      parts = stoolStraining ? [stoolDesc].filter(Boolean) : parts.filter(value => value !== strainingLabel)
-    } else {
-      const texture = this.data.stoolTextures[this.data.stoolTextureIndex]
-      const color = this.data.stoolColors[this.data.stoolColorIndex]
-      const amount = this.data.stoolAmounts[this.data.stoolAmountIndex]
-      parts = [texture, color, amount].filter(Boolean)
+      return updateStraining(stoolDesc, stoolStraining)
     }
+    const texture = this.data.stoolTextures[this.data.stoolTextureIndex]
+    const color = this.data.stoolColors[this.data.stoolColorIndex]
+    const amount = this.data.stoolAmounts[this.data.stoolAmountIndex]
+    const parts = [texture, color, amount].filter(Boolean)
     if (stoolStraining) parts.push(strainingLabel)
     return parts.join('，')
   },
@@ -536,12 +543,15 @@ Page({
       breastMilk: breast,
       formula: formula,
       total: breast + formula,
-      waterMl,
       stool: this.data.stool,
       stoolDesc: this.data.stool ? this.buildStoolDesc() : '',
       ...solidFoodPayload,
       solidFoodFoods: solidFoodPayload.solidFood ? solidFood.normalizeFoods(this.data.solidFoodFoods) : [],
       images: this.data.images.slice(0, 3)
+    }
+    // 没改水量时省略该字段，避免覆盖家人在另一台设备上补录的水量。
+    if (!this.data.isEdit || waterMl !== (this._originalRecord.waterMl || 0)) {
+      payload.waterMl = waterMl
     }
 
     const nearest = payload.total > 0 && feedingAudit.nearestFeeding(this._dayFeedings, payload)
