@@ -48,6 +48,23 @@ test('keeps milk-only records in milliliters', () => {
   assert.strictEqual(result.records[0].quantityText, '180ml')
 })
 
+test('water totals include standalone and combined entries without changing milk or its clock', () => {
+  const milk = { date: '2026-01-01', time: '07:00', breastMilk: 60, formula: 120 }
+  const water = { date: milk.date, time: '08:30', waterMl: 25 }
+  const result = display([milk, { ...milk, time: '08:00', breastMilk: 0, waterMl: 15 }, water])
+  assert.strictEqual(result.todayStats.waterMl, 40)
+  assert.strictEqual(result.todayStats.waterCount, 2)
+  assert.strictEqual(result.todayStats.total, 300)
+  assert.strictEqual(result.todayStats.count, 2)
+  assert.strictEqual(result.todayStats.ratio, '20.0%')
+  assert.strictEqual(result.lastFeedingTs, display([{ ...milk, time: '08:00' }]).lastFeedingTs)
+  assert.strictEqual(result.records[2].intervalText, '')
+  assert.deepStrictEqual(result.records[2].icons, ['💧'])
+  assert.deepStrictEqual(result.records[1].icons, ['🍼', '💧'])
+  assert.strictEqual(display([water]).todayStats.count, 0)
+  assert.strictEqual(display([milk]).todayStats.waterMl, 0)
+})
+
 test('hides empty milk totals for stool-only records', () => {
   const result = display([{ stool: true, total: 0 }])
   assert.strictEqual(result.records[0].quantityText, '')

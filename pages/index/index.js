@@ -33,8 +33,8 @@ Page({
     todayDate: '',
     currentDate: '',
     records: [],
-    quickBreast: '',
     quickFormula: '',
+    quickWaterMl: '',
     quickSaving: false,
     // 哭声提醒已下线：入口默认关闭，恢复时改成 true
     cryAlertEnabled: false,
@@ -85,6 +85,8 @@ Page({
     todayStats: {
       count: 0,
       total: 0,
+      waterCount: 0,
+      waterMl: 0,
       breast: 0,
       formula: 0,
       ratio: '0%',
@@ -681,6 +683,8 @@ Page({
   calculateStats(records, prevFeeding) {
     let breast = 0
     let formula = 0
+    let waterMl = 0
+    let waterCount = 0
     let stool = 0
     let count = 0
     const now = dateUtil.nowBeijingTimestamp()
@@ -694,6 +698,10 @@ Page({
       formula += formulaMilk
       const isFeeding = breastMilk + formulaMilk > 0
       if (isFeeding) count += 1
+      if (Number.isSafeInteger(r.waterMl) && r.waterMl > 0) {
+        waterMl += r.waterMl
+        waterCount += 1
+      }
       if (r.stool) stool += 1
 
       let intervalText = ''
@@ -727,6 +735,8 @@ Page({
       todayStats: {
         count,
         total,
+        waterMl,
+        waterCount,
         breast,
         formula,
         ratio,
@@ -904,8 +914,8 @@ Page({
     this.fetchRecords(this.data.todayDate)
   },
 
-  onQuickBreast(e) {
-    this.setData({ quickBreast: e.detail.value })
+  onQuickWaterInput(e) {
+    this.setData({ quickWaterMl: e.detail.value })
   },
 
   onQuickFormula(e) {
@@ -914,10 +924,18 @@ Page({
 
   quickSave() {
     if (this.data.quickSaving) return
-    const breast = parseFloat(this.data.quickBreast) || 0
-    const formula = parseFloat(this.data.quickFormula) || 0
-    if (breast === 0 && formula === 0) {
-      wx.showToast({ title: '请填写母乳或奶粉', icon: 'none' })
+    const formula = Number(this.data.quickFormula)
+    const waterMl = feedingAudit.parseWaterMl(this.data.quickWaterMl)
+    if (!Number.isFinite(formula) || formula < 0) {
+      wx.showToast({ title: '请检查奶粉量', icon: 'none' })
+      return
+    }
+    if (waterMl === null) {
+      wx.showToast({ title: '饮水量请填非负整数', icon: 'none' })
+      return
+    }
+    if (formula === 0 && waterMl === 0) {
+      wx.showToast({ title: '请填写奶粉或饮水量', icon: 'none' })
       return
     }
 
@@ -936,9 +954,10 @@ Page({
         familyCode,
         date: saveDate,
         time: nowTimeStr(),
-        breastMilk: breast,
-        formula: formula,
-        total: breast + formula,
+        breastMilk: 0,
+        formula,
+        total: formula,
+        waterMl,
         stool: false,
         stoolDesc: ''
       }
@@ -947,7 +966,7 @@ Page({
       if (res.result && res.result.success) {
         feedingReminderCache.clearForToday(familyCode, saveDate)
         wx.showToast({ title: '已保存', icon: 'success' })
-        this.setData({ quickBreast: '', quickFormula: '', quickSaving: false })
+        this.setData({ quickFormula: '', quickWaterMl: '', quickSaving: false })
         if (saveDate !== this.data.todayDate) {
           this.onShow()
         } else if (this.data.currentDate === this.data.todayDate) {

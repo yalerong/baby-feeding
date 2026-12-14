@@ -8,6 +8,7 @@ Page({
     stats: {
       totalCount: 0,
       totalMilk: 0,
+      totalWaterMl: 0,
       totalBreast: 0,
       totalStool: 0,
       totalSolid: 0,
@@ -145,12 +146,13 @@ Page({
   calculateStatsFromDaily(dailyStats) {
     const totalCount = dailyStats.reduce((sum, item) => sum + this.getFeedingCount(item), 0)
     const totalMilk = dailyStats.reduce((sum, item) => sum + (item.total || 0), 0)
+    const totalWaterMl = dailyStats.reduce((sum, item) => sum + (item.waterMl || 0), 0)
     const totalBreast = dailyStats.reduce((sum, item) => sum + (item.breast || 0), 0)
     const totalStool = dailyStats.reduce((sum, item) => sum + this.getStoolCount(item), 0)
     const totalSolid = dailyStats.reduce((sum, item) => sum + (item.solidCount || 0), 0)
     const totalSolidGrams = dailyStats.reduce((sum, item) => sum + (item.solidGrams || 0), 0)
     const ratio = totalMilk === 0 ? '0%' : (totalBreast / totalMilk * 100).toFixed(1) + '%'
-    return { totalCount, totalMilk, totalBreast, totalStool, totalSolid, totalSolidGrams, ratio }
+    return { totalCount, totalMilk, totalWaterMl, totalBreast, totalStool, totalSolid, totalSolidGrams, ratio }
   },
 
   normalizeDailyStats(dailyStats) {
@@ -159,6 +161,7 @@ Page({
       const stoolCount = this.getStoolCount(item)
       return {
         ...item,
+        waterMl: item.waterMl || 0,
         count: feedingCount,
         feedingCount,
         stool: stoolCount,
@@ -168,7 +171,8 @@ Page({
   },
 
   hasDailyRecord(item) {
-    return this.getFeedingCount(item) > 0 || this.getStoolCount(item) > 0 || (Number(item.total) || 0) > 0 || (Number(item.solidCount) || 0) > 0
+    return this.getFeedingCount(item) > 0 || this.getStoolCount(item) > 0 ||
+      (Number(item.total) || 0) > 0 || (Number(item.solidCount) || 0) > 0 || item.waterMl > 0
   },
 
   getFeedingCount(item) {
@@ -199,7 +203,7 @@ Page({
       if (!this.hasDailyRecord(item)) return
       const month = item.date.substring(0, 7)
       if (!monthMap[month]) {
-        monthMap[month] = { month, monthLabel: this.formatMonthLabel(month), count: 0, breast: 0, formula: 0, total: 0, stool: 0, solid: 0, solidGrams: 0, days: 0 }
+        monthMap[month] = { month, monthLabel: this.formatMonthLabel(month), count: 0, breast: 0, formula: 0, total: 0, waterMl: 0, stool: 0, solid: 0, solidGrams: 0, days: 0 }
       }
       monthMap[month].solid += item.solidCount || 0
       monthMap[month].solidGrams += item.solidGrams || 0
@@ -207,6 +211,7 @@ Page({
       monthMap[month].breast += item.breast
       monthMap[month].formula += item.formula
       monthMap[month].total += item.total
+      monthMap[month].waterMl += item.waterMl || 0
       monthMap[month].stool += this.getStoolCount(item)
       monthMap[month].days += 1
     })
@@ -327,11 +332,11 @@ Page({
           this.roundRect(ctx, x, y, barWidth, formulaH, r, true)
         }
 
-        if (isSelected) {
+        if (isSelected && d.total > 0) {
           const barTopY = padding.top + chartH - breastH - formulaH
           tooltipInfo = {
             barCenterX: x + barWidth / 2,
-            barTopY: (d.breast > 0 || d.formula > 0) ? barTopY : padding.top + chartH,
+            barTopY,
             breast: d.breast || 0,
             formula: d.formula || 0,
             total: d.total || 0
@@ -353,13 +358,15 @@ Page({
       }
 
       const legendY = 8
-      ctx.fillStyle = '#96D5B0'
-      ctx.fillRect(width - 115, legendY, 12, 12)
-      ctx.fillStyle = '#666'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       ctx.font = '11px sans-serif'
-      ctx.fillText('母乳', width - 99, legendY + 6)
+      if (data.some(day => day.breast > 0)) {
+        ctx.fillStyle = '#96D5B0'
+        ctx.fillRect(width - 115, legendY, 12, 12)
+        ctx.fillStyle = '#666'
+        ctx.fillText('母乳', width - 99, legendY + 6)
+      }
 
       ctx.fillStyle = '#7DBBE8'
       ctx.fillRect(width - 55, legendY, 12, 12)
@@ -382,15 +389,18 @@ Page({
   createSelectedChartItem(item) {
     const breast = item.breast || 0
     const formula = item.formula || 0
-    const type = formula > breast ? 'formula' : 'breast'
+    const waterMl = item.waterMl || 0
+    const waterOnly = !breast && !formula && waterMl > 0
+    const type = waterOnly ? 'water' : (formula > breast ? 'formula' : 'breast')
     return {
       date: item.date,
       type,
-      typeLabel: type === 'breast' ? '母乳' : '奶粉',
-      value: type === 'breast' ? breast : formula,
+      typeLabel: waterOnly ? '饮水' : (type === 'breast' ? '母乳' : '奶粉'),
+      value: waterOnly ? waterMl : Math.max(breast, formula),
       breast,
       formula,
       total: item.total || 0,
+      waterMl,
       ratio: item.ratio,
       count: this.getFeedingCount(item),
       feedingCount: this.getFeedingCount(item),
@@ -456,7 +466,7 @@ Page({
 
   drawTooltip(ctx, info, canvasWidth) {
     const W = 88
-    const H = 56
+    const H = info.breast > 0 ? 56 : 40
     const arrowH = 6
     const gap = 4
     let tx = info.barCenterX - W / 2
@@ -486,9 +496,9 @@ Page({
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
     ctx.font = '11px sans-serif'
-    ctx.fillText('母乳 ' + info.breast, tx + 8, ty + 6)
-    ctx.fillText('奶粉 ' + info.formula, tx + 8, ty + 22)
-    ctx.fillText('共 ' + info.total + 'ml', tx + 8, ty + 38)
+    if (info.breast > 0) ctx.fillText('母乳 ' + info.breast, tx + 8, ty + 6)
+    ctx.fillText('奶粉 ' + info.formula, tx + 8, ty + H - 34)
+    ctx.fillText('共 ' + info.total + 'ml', tx + 8, ty + H - 18)
   },
 
   roundRect(ctx, x, y, w, h, r, fill) {

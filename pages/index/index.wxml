@@ -50,24 +50,24 @@
     <view class="summary-row">
       <view class="summary-item">
         <view class="summary-num">{{todayStats.count}}</view>
-        <view class="summary-label">喂养次数</view>
+        <view class="summary-label">喝奶次数</view>
       </view>
       <view class="summary-item">
         <view class="summary-num">{{todayStats.total}}</view>
         <view class="summary-label">总奶量(ml)</view>
       </view>
       <view class="summary-item">
-        <view class="summary-num">{{todayStats.breast}}</view>
-        <view class="summary-label">母乳(ml)</view>
+        <view class="summary-num">{{todayStats.waterCount}}</view>
+        <view class="summary-label">饮水次数</view>
       </view>
       <view class="summary-item">
-        <view class="summary-num">{{todayStats.formula}}</view>
-        <view class="summary-label">奶粉(ml)</view>
+        <view class="summary-num">{{todayStats.waterMl}}</view>
+        <view class="summary-label">饮水量(ml)</view>
       </view>
     </view>
     <view class="summary-ratio">
-      母乳占比：<text class="ratio-num">{{todayStats.ratio}}</text>
-      <text class="stool-info">，大便 {{todayStats.stool}} 次</text>
+      <view wx:if="{{todayStats.breast > 0}}">母乳 {{todayStats.breast}}ml（{{todayStats.ratio}}） · 奶粉 {{todayStats.formula}}ml</view>
+      <text class="stool-info">大便 {{todayStats.stool}} 次</text>
     </view>
   </view>
 
@@ -112,8 +112,8 @@
   <view wx:if="{{currentDate === todayDate}}" class="card quick-card">
     <view class="quick-title">⚡ 快速录入（当前时间）</view>
     <view class="quick-row">
-      <input class="quick-input" type="digit" placeholder="母乳 ml" value="{{quickBreast}}" bindinput="onQuickBreast" />
       <input class="quick-input" type="digit" placeholder="奶粉 ml" value="{{quickFormula}}" bindinput="onQuickFormula" />
+      <input class="quick-input" type="number" placeholder="饮水 ml" value="{{quickWaterMl}}" bindinput="onQuickWaterInput" />
       <button class="quick-btn" disabled="{{quickSaving}}" bindtap="quickSave">保存</button>
     </view>
   </view>
@@ -136,6 +136,7 @@
         <view class="record-left">
           <view class="record-time">{{item.time}}</view>
           <view class="record-interval" wx:if="{{item.intervalText}}">距上次 {{item.intervalText}}</view>
+          <view class="record-desc water-desc" wx:if="{{item.waterMl > 0}}">饮水 {{item.waterMl}}ml</view>
           <view class="record-desc" wx:if="{{item.stool}}">💩 {{item.stoolDesc || '大便'}}</view>
           <view class="record-desc solid-food-desc" wx:if="{{item.solidFood}}">🍚 {{item.solidFoodDishName || '辅食'}} {{item.solidFoodGrams}}克</view>
           <view class="record-photos" wx:if="{{item.images.length > 0}}">

@@ -404,11 +404,6 @@
   border-top: 1rpx solid #f0f0f0;
 }
 
-.ratio-num {
-  color: #76C393;
-  font-weight: 600;
-}
-
 .stool-info {
   color: #999;
 }
@@ -550,6 +545,11 @@
   padding: 4rpx 12rpx;
   border-radius: 6rpx;
   margin-top: 4rpx;
+}
+
+.water-desc {
+  background: #E3F4FA;
+  color: #206784;
 }
 
 .record-right {

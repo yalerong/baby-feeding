@@ -21,8 +21,8 @@
         <picker class="time-picker" mode="time" value="{{item.time}}" data-index="{{index}}" bindchange="bindTimeChange">
           <view class="time-value {{item.time ? '' : 'placeholder'}}">{{item.time || '时间'}}</view>
         </picker>
-        <input class="milk-input" type="digit" value="{{item.breastMilk}}" data-index="{{index}}" bindinput="bindBreastInput" placeholder="母乳" />
-        <input class="milk-input" type="digit" value="{{item.formula}}" data-index="{{index}}" bindinput="bindFormulaInput" placeholder="奶粉" />
+        <input class="milk-input" type="digit" value="{{item.formula}}" data-index="{{index}}" bindinput="bindFormulaInput" placeholder="奶粉ml" />
+        <input class="milk-input" type="number" value="{{item.waterMl}}" data-index="{{index}}" bindinput="bindWaterInput" placeholder="饮水ml" />
         <switch class="stool-switch" checked="{{item.stool}}" data-index="{{index}}" bindchange="bindStoolChange" color="#76C393" />
         <text class="delete-btn" data-index="{{index}}" bindtap="deleteRow" wx:if="{{rows.length > 1}}">删除</text>
       </view>
@@ -34,7 +34,7 @@
 
   <!-- 预览 -->
   <view class="card preview-card" wx:if="{{validCount > 0}}">
-    <view class="preview-title">即将保存 {{validCount}} 条记录，总奶量 {{validTotal}}ml</view>
+    <view class="preview-title">即将保存 {{validCount}} 条记录，奶量 {{validTotal}}ml，饮水 {{validWaterMl}}ml</view>
   </view>
 
   <button class="btn-primary" bindtap="submitBatch" loading="{{saving}}" disabled="{{saving}}">批量保存</button>

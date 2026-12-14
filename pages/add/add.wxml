@@ -17,7 +17,7 @@
       </picker>
     </view>
 
-    <view class="form-item">
+    <view wx:if="{{showBreastMilk}}" class="form-item">
       <view class="form-label">母乳 (ml)</view>
       <input type="digit" value="{{breastMilk}}" bindinput="bindBreastInput" placeholder="0" />
     </view>
@@ -25,6 +25,11 @@
     <view class="form-item">
       <view class="form-label">奶粉 (ml)</view>
       <input type="digit" value="{{formula}}" bindinput="bindFormulaInput" placeholder="0" />
+    </view>
+
+    <view class="form-item">
+      <view class="form-label">饮水 (ml)</view>
+      <input type="number" value="{{waterMl}}" bindinput="bindWaterInput" placeholder="实际喝下的白水" />
     </view>
 
     <view class="form-section-divider"></view>
@@ -37,21 +42,25 @@
     <block wx:if="{{stool}}">
       <view class="form-item">
         <view class="form-label">性状</view>
-        <picker bindchange="bindStoolTextureChange" value="{{stoolTextureIndex}}" range="{{stoolTextures}}">
+        <picker bindchange="bindStoolTextureChange" value="{{stoolTextureIndex === -1 ? 0 : stoolTextureIndex}}" range="{{stoolTextures}}">
           <view class="picker-value {{stoolTextureIndex === -1 ? 'placeholder' : ''}}">{{stoolTextureIndex !== -1 ? stoolTextures[stoolTextureIndex] : '请选择'}}</view>
         </picker>
       </view>
       <view class="form-item">
         <view class="form-label">颜色</view>
-        <picker bindchange="bindStoolColorChange" value="{{stoolColorIndex}}" range="{{stoolColors}}">
+        <picker bindchange="bindStoolColorChange" value="{{stoolColorIndex === -1 ? 0 : stoolColorIndex}}" range="{{stoolColors}}">
           <view class="picker-value {{stoolColorIndex === -1 ? 'placeholder' : ''}}">{{stoolColorIndex !== -1 ? stoolColors[stoolColorIndex] : '请选择'}}</view>
         </picker>
       </view>
       <view class="form-item">
-        <view class="form-label">量</view>
-        <picker bindchange="bindStoolAmountChange" value="{{stoolAmountIndex}}" range="{{stoolAmounts}}">
+        <view class="form-label">排便量</view>
+        <picker bindchange="bindStoolAmountChange" value="{{stoolAmountIndex === -1 ? 0 : stoolAmountIndex}}" range="{{stoolAmounts}}">
           <view class="picker-value {{stoolAmountIndex === -1 ? 'placeholder' : ''}}">{{stoolAmountIndex !== -1 ? stoolAmounts[stoolAmountIndex] : '请选择'}}</view>
         </picker>
+      </view>
+      <view class="form-item">
+        <view class="form-label">排便费力</view>
+        <switch checked="{{stoolStraining}}" bindchange="bindStoolStrainingChange" color="#76C393" />
       </view>
     </block>
 
@@ -99,19 +108,15 @@
 
   <photo-uploader initialImages="{{images}}" recordId="{{_id}}" maxCount="{{3}}" bind:change="onImagesChange" />
 
-  <view class="preview-card card" wx:if="{{breastMilk > 0 || formula > 0}}">
+  <view class="preview-card card {{solidFood && total <= 0 && waterMl <= 0 ? 'solid-food-preview' : ''}}" wx:if="{{breastMilk > 0 || formula > 0 || waterMl > 0 || solidFood}}">
     <view class="preview-title">本次录入预览</view>
     <view class="preview-content">
       <text wx:if="{{breastMilk > 0}}">母乳 {{breastMilk}}ml </text>
       <text wx:if="{{formula > 0}}">奶粉 {{formula}}ml </text>
-      <text>，合计 {{total}}ml</text>
-      <text wx:if="{{solidFood}}">；🍚 {{solidFoodName || '未填写辅食'}} {{solidFoodGrams || 0}}g</text>
+      <text wx:if="{{breastMilk > 0 && formula > 0}}">奶量合计 {{total}}ml </text>
+      <text wx:if="{{waterMl > 0}}">💧 饮水 {{waterMl}}ml </text>
+      <text wx:if="{{solidFood}}">🍚 {{solidFoodName || '未填写辅食'}} {{solidFoodGrams || 0}}g</text>
     </view>
-  </view>
-
-  <view class="preview-card card solid-food-preview" wx:if="{{solidFood && breastMilk <= 0 && formula <= 0}}">
-    <view class="preview-title">本次录入预览</view>
-    <view class="preview-content">🍚 {{solidFoodName || '未填写辅食'}} {{solidFoodGrams || 0}}g</view>
   </view>
 
   <button class="btn-primary" disabled="{{saving}}" bindtap="submit">{{saving ? '保存中...' : (isEdit ? '保存修改' : '保存记录')}}</button>

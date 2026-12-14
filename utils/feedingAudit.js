@@ -16,6 +16,12 @@ function feedingTotal(record) {
   return (Number(record.breastMilk) || 0) + (Number(record.formula) || 0)
 }
 
+function parseWaterMl(value = '') {
+  if (value === '') return 0
+  const ml = Number(value)
+  return /^\d+$/.test(value) && Number.isSafeInteger(ml) ? ml : null
+}
+
 function feedingRecords(records) {
   return (records || [])
     .filter(record => feedingTotal(record) > 0)
@@ -171,6 +177,7 @@ module.exports = {
   DEFAULT_REMINDER_MINUTES,
   POSSIBLE_DUPLICATE_MINUTES,
   feedingTotal,
+  parseWaterMl,
   feedingRecords,
   minutesBetween,
   nearestFeeding,

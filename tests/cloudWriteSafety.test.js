@@ -110,6 +110,28 @@ test('a request id cannot hide a changed payload, and another family has separat
   assert.strictEqual(new Set(api.docs.map(doc => doc._id)).size, 6)
 })
 
+test('a batch retry compares water amounts and treats missing legacy water as zero', async () => {
+  const api = world('batchFeeding')
+  const request = { familyCode: 'FAMILY', requestId: 'water-safe-retry', records: [rows[0], { ...rows[1], waterMl: 25 }] }
+  assert.strictEqual((await api.main(request)).success, true)
+  delete api.docs[0].waterMl
+  assert.strictEqual((await api.main(request)).success, true)
+  const changed = { ...request, records: [rows[0], { ...rows[1], waterMl: 35 }] }
+  assert.strictEqual((await api.main(changed)).success, false)
+  assert.strictEqual(api.docs.length, 2)
+})
+
+test('older edits preserve saved water and an explicit zero clears it', async () => {
+  for (const fields of [{}, { waterMl: 0 }]) {
+    const api = world('updateRecord')
+    const saved = { ...base, _id: 'saved', waterMl: 25 }
+    api.docs.push(saved)
+    assert.strictEqual((await api.main({ ...base, _id: saved._id, formula: 90, ...fields })).success, true)
+    assert.strictEqual(api.docs.length, 2)
+    assert.strictEqual({ ...saved, ...api.docs[1] }.waterMl, 'waterMl' in fields ? 0 : 25)
+  }
+})
+
 test('malformed supplied request ids fail before any transaction or record lookup', async () => {
   for (const requestId of ['', 'tiny', null, {}, 'with spaces', 'a'.repeat(81)]) {
     const api = world('batchFeeding')
@@ -125,6 +147,23 @@ for (const name of ['addRecord', 'updateRecord', 'batchFeeding']) {
   const request = milk => name === 'batchFeeding'
     ? { familyCode: 'FAMILY', records: [{ ...rows[0], ...milk }] }
     : { ...base, _id: 'existing', ...milk }
+  test(name + ' records water separately from milk for water-only and mixed entries', async () => {
+    for (const [waterMl, formula] of [['25', 0], [30, 90]]) {
+      const api = world(name)
+      const result = await api.main(request({ breastMilk: 0, formula, waterMl }))
+      assert.strictEqual(result.success, true)
+      assert.strictEqual(api.docs[0].waterMl, Number(waterMl))
+      assert.strictEqual(api.docs[0].total, formula)
+    }
+  })
+  test(name + ' rejects malformed or unsafe water amounts before writing', async () => {
+    for (const waterMl of [-1, '1.5', 1.5, '1e2', 'abc', null, false, [], {}, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      const api = world(name)
+      assert.strictEqual((await api.main(request({ waterMl }))).success, false, String(waterMl))
+      assert.strictEqual(api.docs.length, 0)
+      assert.strictEqual(api.transactions(), 0)
+    }
+  })
   test(name + ' derives milk total from validated quantities and preserves empty fields', async () => {
     for (const [milk, expected] of [
       [{ breastMilk: '30.5', formula: '60', total: 999 }, [30.5, 60, 90.5]],

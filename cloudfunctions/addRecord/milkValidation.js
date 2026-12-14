@@ -8,4 +8,10 @@ function normalizeMilk({ breastMilk, formula }) {
   return { breastMilk: breast, formula: powder, total }
 }
 
-module.exports = { normalizeMilk }
+function normalizeWaterMl(value) {
+  if (value === undefined) return 0
+  const amount = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  return Number.isSafeInteger(amount) && amount >= 0 ? amount : null
+}
+
+module.exports = { normalizeMilk, normalizeWaterMl }
