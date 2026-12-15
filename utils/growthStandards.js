@@ -10,6 +10,7 @@ const Z_P97 = 1.880794
 function seriesFor(measure, sex) {
   const boy = sex !== 'girl'
   if (measure === 'weight') return boy ? data.WEIGHT_BOY : data.WEIGHT_GIRL
+  if (measure === 'head') return boy ? data.HEAD_BOY : data.HEAD_GIRL
   return boy ? data.HEIGHT_BOY : data.HEIGHT_GIRL
 }
 

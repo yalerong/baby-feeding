@@ -1,13 +1,13 @@
 <view class="container">
   <view class="page-intro">
     <view class="page-title">陪宝宝，一点点长大</view>
-    <view class="page-subtitle">记下身高体重，留住每一次小变化。</view>
+    <view class="page-subtitle">记下身高、体重与头围，留住每一次小变化。</view>
   </view>
 
   <!-- 最新数据卡片 -->
   <view class="card latest-card">
     <view class="section-title">最近的成长记录</view>
-    <view class="latest-row">
+    <view class="latest-row latest-row-3">
       <view class="latest-item">
         <view class="latest-label">最新体重</view>
         <view class="latest-value">{{latest.weight}} <text class="unit">kg</text></view>
@@ -24,18 +24,35 @@
         </view>
         <view class="latest-percentile" wx:if="{{heightPercentile !== '-'}}">约第 {{heightPercentile}} 百分位</view>
       </view>
+      <view class="latest-item">
+        <view class="latest-label">最新头围</view>
+        <view class="latest-value">{{latest.head}} <text class="unit">cm</text></view>
+        <view class="latest-change" wx:if="{{latest.headDiff !== '-'}}">
+          较上次 {{latest.headDiff > 0 ? '+' : ''}}{{latest.headDiff}} cm
+        </view>
+        <view class="latest-percentile" wx:if="{{headPercentile !== '-'}}">约第 {{headPercentile}} 百分位</view>
+      </view>
     </view>
-    <button class="btn-primary record-button" bindtap="goAdd">＋ 记录身高体重</button>
+    <button class="btn-primary record-button" bindtap="goAdd">＋ 记录身高体重头围</button>
   </view>
 
   <button class="card milestone-entry" bindtap="goMilestones">
     <view class="milestone-entry-icon">🌱</view>
     <view class="milestone-entry-copy">
       <view class="milestone-entry-title">发育里程碑</view>
-      <view class="milestone-entry-desc">会笑、会抓握…一起记下新发现</view>
-      <view class="milestone-entry-ages">6 · 9 · 12个月观察清单</view>
+      <view class="milestone-entry-desc">会笑、会抓握、开口说话…一起记下新发现</view>
+      <view class="milestone-entry-ages">6 · 9 · 12 · 15 · 18 · 24个月观察清单</view>
     </view>
     <text class="milestone-entry-arrow">›</text>
+  </button>
+
+  <button class="card checkup-entry" bindtap="copyCheckupSummary" disabled="{{exportingSummary}}">
+    <view class="checkup-entry-icon">📋</view>
+    <view class="milestone-entry-copy">
+      <view class="milestone-entry-title">去儿保 · 一键复制综合摘要</view>
+      <view class="milestone-entry-desc">自动汇总身高体重头围、近 7 天奶量/排便、辅食过敏、疫苗、里程碑与发热用药</view>
+    </view>
+    <text class="milestone-entry-arrow">{{exportingSummary ? '…' : '复制'}}</text>
   </button>
 
   <view class="section-heading">
@@ -46,6 +63,7 @@
   <view class="chart-toggle">
     <button class="toggle-item {{viewMode === 'weight' ? 'active' : ''}}" bindtap="switchMode" data-mode="weight">体重曲线</button>
     <button class="toggle-item {{viewMode === 'height' ? 'active' : ''}}" bindtap="switchMode" data-mode="height">身高曲线</button>
+    <button class="toggle-item {{viewMode === 'head' ? 'active' : ''}}" bindtap="switchMode" data-mode="head">头围曲线</button>
   </view>
 
   <!-- Canvas 图表 -->
@@ -63,12 +81,12 @@
     <view class="chart-hint" wx:if="{{chartRecordCount === 1}}">已记录 1 次测量，再记一次就能连成成长曲线</view>
     <view class="chart-hint" wx:if="{{!babyBirthDate && records.length > 0}}">在首页设置出生日期后，可按月龄查看 WHO 参考曲线</view>
     <view wx:if="{{viewMode === 'weight' && weightOverflowCount > 0}}" class="chart-overflow-tip">
-      △ {{weightOverflowCount}}条记录超过20 kg，最高{{weightOverflowMax}} kg。超出纵轴范围时以顶部三角标记，实际数值保留在历史记录中。
+      △ {{weightOverflowCount}}条记录超过{{weightOverflowCeiling}} kg，最高{{weightOverflowMax}} kg。超出纵轴范围时以顶部三角标记，实际数值保留在历史记录中。
     </view>
     <view wx:if="{{chartRecordCount === 0}}" class="chart-empty">
       <view class="empty-symbol">＋</view>
-      还没有{{viewMode === 'weight' ? '体重' : '身高'}}记录
-      <view class="empty-sub">记下身高或体重，就能看到成长曲线</view>
+      还没有{{viewMode === 'weight' ? '体重' : (viewMode === 'head' ? '头围' : '身高')}}记录
+      <view class="empty-sub">记下身高、体重或头围，就能看到成长曲线</view>
     </view>
   </view>
 
@@ -90,6 +108,7 @@
           <view class="tag-wrap">
             <text class="tag weight-tag" wx:if="{{item.weight > 0}}">{{item.weight}} kg</text>
             <text class="tag height-tag" wx:if="{{item.height > 0}}">{{item.height}} cm</text>
+            <text class="tag head-tag" wx:if="{{item.head > 0}}">头围 {{item.head}} cm</text>
           </view>
           <text class="record-arrow">›</text>
         </view>

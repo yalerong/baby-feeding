@@ -59,6 +59,7 @@ button::after {
   top: 0;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   gap: 8rpx;
   padding: 8rpx;
   border: 1rpx solid #CFECD9;
@@ -66,16 +67,17 @@ button::after {
   background: #F2FAF5;
 }
 .month-tab {
-  flex: 1;
+  flex: 0 0 calc((100% - 16rpx) / 3);
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 108rpx;
+  min-height: 98rpx;
   margin: 0;
-  padding: 14rpx 6rpx;
+  padding: 12rpx 6rpx;
   border: 1rpx solid transparent;
   border-radius: 16rpx;
   background: transparent;
   color: #64806E;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 .month-tab.active {
   color: #FFF;
@@ -84,7 +86,7 @@ button::after {
   box-shadow: 0 2rpx 8rpx rgba(118, 195, 147, .05);
 }
 .month-label {
-  font-size: 32rpx;
+  font-size: 27rpx;
   font-weight: 600;
 }
 .month-caption {

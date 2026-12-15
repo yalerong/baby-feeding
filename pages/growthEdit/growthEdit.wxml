@@ -15,6 +15,10 @@
       <input type="digit" value="{{height}}" placeholder="如 68" bindinput="bindHeightInput" disabled="{{loading || saving}}" />
     </view>
     <view class="form-item">
+      <text class="form-label">头围 (cm)</text>
+      <input type="digit" value="{{head}}" placeholder="可选，如 45.2" bindinput="bindHeadInput" disabled="{{loading || saving}}" />
+    </view>
+    <view class="form-item">
       <text class="form-label">备注</text>
       <input type="text" value="{{note}}" placeholder="可选，如：体检记录" bindinput="bindNoteInput" disabled="{{loading || saving}}" />
     </view>

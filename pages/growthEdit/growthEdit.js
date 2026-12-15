@@ -9,6 +9,7 @@ Page({
     date: '',
     weight: '',
     height: '',
+    head: '',
     note: '',
     today: '',
     loading: false,
@@ -28,7 +29,7 @@ Page({
       this.setData({ isEdit: true, _id: id })
       this.loadRecord(id)
     } else {
-      wx.setNavigationBarTitle({ title: '记录身高体重' })
+      wx.setNavigationBarTitle({ title: '记录生长数据' })
       this.setData({ date: dateStr })
     }
   },
@@ -91,6 +92,7 @@ Page({
           date: r.date,
           weight: r.weight > 0 ? String(r.weight) : '',
           height: r.height > 0 ? String(r.height) : '',
+          head: r.head > 0 ? String(r.head) : '',
           note: r.note || ''
         })
         this._recordLoaded = true
@@ -117,6 +119,10 @@ Page({
     this.setData({ height: e.detail.value })
   },
 
+  bindHeadInput(e) {
+    this.setData({ head: e.detail.value })
+  },
+
   bindNoteInput(e) {
     this.setData({ note: e.detail.value })
   },
@@ -129,17 +135,31 @@ Page({
       wx.showToast({ title: '请先加载完整记录', icon: 'none' })
       return
     }
-    const weight = parseFloat(this.data.weight)
-    const height = parseFloat(this.data.height)
+    const parseOptional = (raw, max, label) => {
+      const text = String(raw == null ? '' : raw).trim()
+      if (!text) return { ok: true, has: false, value: null }
+      const num = Number(text)
+      if (!Number.isFinite(num) || num <= 0 || num > max) {
+        return { ok: false, error: `${label}请输入合理正数` }
+      }
+      return { ok: true, has: true, value: Math.round(num * 100) / 100 }
+    }
 
     if (!this.data.date) {
       wx.showToast({ title: '请选择日期', icon: 'none' })
       return
     }
-    const hasWeight = !isNaN(weight) && weight > 0
-    const hasHeight = !isNaN(height) && height > 0
-    if (!hasWeight && !hasHeight) {
-      wx.showToast({ title: '请至少填写体重或身高', icon: 'none' })
+    const weightRes = parseOptional(this.data.weight, 200, '体重')
+    const heightRes = parseOptional(this.data.height, 250, '身高')
+    const headRes = parseOptional(this.data.head, 100, '头围')
+    for (const check of [weightRes, heightRes, headRes]) {
+      if (!check.ok) {
+        wx.showToast({ title: check.error, icon: 'none' })
+        return
+      }
+    }
+    if (!weightRes.has && !heightRes.has && !headRes.has) {
+      wx.showToast({ title: '请至少填写体重、身高或头围', icon: 'none' })
       return
     }
 
@@ -151,11 +171,13 @@ Page({
     }
     if (this.data.isEdit) {
       // 编辑时显式传 null 表示清空该字段
-      payload.weight = hasWeight ? weight : null
-      payload.height = hasHeight ? height : null
+      payload.weight = weightRes.has ? weightRes.value : null
+      payload.height = heightRes.has ? heightRes.value : null
+      payload.head = headRes.has ? headRes.value : null
     } else {
-      if (hasWeight) payload.weight = weight
-      if (hasHeight) payload.height = height
+      if (weightRes.has) payload.weight = weightRes.value
+      if (heightRes.has) payload.height = heightRes.value
+      if (headRes.has) payload.head = headRes.value
     }
 
     if (this.data.isEdit) {

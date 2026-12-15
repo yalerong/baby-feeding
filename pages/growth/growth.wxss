@@ -394,6 +394,56 @@ canvas {
   font-size: 40rpx;
 }
 
+.latest-row-3 .latest-item + .latest-item {
+  padding-left: 18rpx;
+}
+.latest-row-3 .latest-value {
+  font-size: 44rpx;
+}
+.latest-row-3 .unit {
+  font-size: 22rpx;
+}
+.latest-row-3 .latest-change,
+.latest-row-3 .latest-percentile {
+  font-size: 21rpx;
+}
+.head-chart .legend-line {
+  border-color: #C96E24;
+}
+.head-chart .median-line {
+  border-color: #DA8A42;
+}
+.head-chart .legend-band {
+  border-color: #F2CFA8;
+  background: rgba(218, 138, 66, .12);
+}
+.head-tag {
+  background: #FCEAD6;
+  color: #B45C19;
+}
+.checkup-entry {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  width: 100%;
+  margin: 0 0 24rpx;
+  padding: 26rpx;
+  text-align: left;
+  line-height: 1.5;
+  background: #FFFBF4;
+  border-color: #F0DEC1;
+  white-space: normal;
+}
+.checkup-entry-icon {
+  flex-shrink: 0;
+  width: 78rpx;
+  height: 78rpx;
+  line-height: 78rpx;
+  text-align: center;
+  background: #FCEAD6;
+  border-radius: 22rpx;
+  font-size: 36rpx;
+}
 .latest-percentile {
   margin-top: 4rpx;
   font-size: 23rpx;
