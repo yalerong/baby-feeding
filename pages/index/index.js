@@ -8,6 +8,7 @@ const dailyReviewError = require('../../utils/dailyReviewError.js')
 const { recordIcons } = require('../../utils/recordIcons.js')
 const recordPhotos = require('../../utils/recordPhotos.js')
 const vaccineAlert = require('../../utils/vaccineAlert.js')
+const healthLog = require('../../utils/healthLog.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 
@@ -81,6 +82,12 @@ Page({
       title: '',
       desc: ''
     },
+    healthAlert: {
+      visible: false,
+      isFever: false,
+      title: '',
+      desc: ''
+    },
     todayStats: {
       count: 0,
       total: 0,
@@ -109,10 +116,12 @@ Page({
     }
     if (familyCode !== this.data.familyCode) {
       this._prevFeedingByDate = {}
+      this._recentHealthRecords = null
       this.setData({
         dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 },
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
+        healthAlert: { visible: false, isFever: false, title: '', desc: '' },
         feedingPeriodRecommendations: {
           daytime: { minutes: 240, sampleCount: 0, usingDefault: true },
           nighttime: { minutes: 240, sampleCount: 0, usingDefault: true }
@@ -196,6 +205,7 @@ Page({
     const supplementName = (date === today && reminder.name) ? reminder.name : ''
     const reviewDate = feedingAudit.getPreviousDayReviewDate(today) || ''
     const vaccineAlertUntil = today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
+    const recentHealthSince = today ? dateUtil.addDays(today, -1) : ''
 
     const cacheKey = feedingReminderCache.getKey(familyCode, today)
     const cachedRecommendation = wx.getStorageSync(cacheKey)
@@ -225,7 +235,7 @@ Page({
       return pending
     }
     if (this._homeSummaryUnavailable) return fallback()
-    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName, vaccineAlertUntil })
+    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName, vaccineAlertUntil, recentHealthSince })
     return pageSnapshot.fetch('home', pendingKey, () => wx.cloud.callFunction({
       name: 'homeSummary',
       data: {
@@ -234,7 +244,8 @@ Page({
         reviewDate,
         supplementName,
         recommendation: null,
-        ...(vaccineAlertUntil ? { vaccineAlertUntil } : {})
+        ...(vaccineAlertUntil ? { vaccineAlertUntil } : {}),
+        ...(recentHealthSince ? { recentHealthSince } : {})
       }
     })).then(res => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
@@ -262,6 +273,11 @@ Page({
 
       if (vaccineAlertUntil && Array.isArray(result.upcomingVaccines) && this.data.todayDate === today) {
         this.setData({ vaccineAlert: vaccineAlert.buildVaccineAlert(result.upcomingVaccines, today) })
+      }
+
+      if (recentHealthSince && Array.isArray(result.recentHealthRecords) && this.data.todayDate === today) {
+        this._recentHealthRecords = result.recentHealthRecords
+        this.setData({ healthAlert: healthLog.buildRecentHealthBanner(result.recentHealthRecords) })
       }
 
       if (reviewDate && result.review &&
@@ -315,6 +331,9 @@ Page({
         return
       }
       this.refreshSinceLastFeeding()
+      if (Array.isArray(this._recentHealthRecords)) {
+        this.setData({ healthAlert: healthLog.buildRecentHealthBanner(this._recentHealthRecords) })
+      }
     }, 60000)
   },
 
@@ -876,6 +895,14 @@ Page({
 
   goBatch() {
     wx.navigateTo({ url: '/pages/batch/batch' })
+  },
+
+  goHealth() {
+    wx.navigateTo({ url: '/pages/health/health' })
+  },
+
+  goSleep() {
+    wx.navigateTo({ url: '/pages/sleep/sleep' })
   },
 
   onRecordImageError(e) {

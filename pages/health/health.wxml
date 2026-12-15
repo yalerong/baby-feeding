@@ -1,0 +1,116 @@
+<view class="container">
+  <!-- 退烧药间隔提醒卡 -->
+  <view class="card antipyretic-card" wx:if="{{antipyreticStatus.visible}}">
+    <view class="antipyretic-head">
+      <text class="antipyretic-title">⏱️ 退烧药间隔参考（近 24 小时）</text>
+    </view>
+    <view class="antipyretic-item" wx:for="{{antipyreticStatus.items}}" wx:key="key">
+      <view class="antipyretic-row">
+        <text class="antipyretic-name">{{item.label}}</text>
+        <text class="antipyretic-badge {{item.canRetake ? 'ready' : 'wait'}}">{{item.canRetake ? '已满参考间隔' : '建议继续观察'}}</text>
+      </view>
+      <view class="antipyretic-meta">上次：{{item.lastTimeText}}{{item.dosage ? ' · ' + item.dosage : ''}} · 已过 {{item.elapsedText}} · 近 24h 共 {{item.dosesIn24h}} 次</view>
+      <view class="antipyretic-status {{item.canRetake ? 'ready' : 'wait'}}">{{item.statusText}}</view>
+    </view>
+    <view class="antipyretic-disclaimer">{{antipyreticStatus.disclaimer}}</view>
+  </view>
+
+  <!-- 表单卡：新增 / 编辑 -->
+  <view class="card form-card">
+    <view class="form-head">
+      <text class="form-title">{{editingId ? '✎ 编辑发热/用药记录' : '🌡️ 新增发热/用药记录'}}</text>
+      <text class="form-cancel" wx:if="{{editingId}}" bindtap="cancelEdit">取消编辑</text>
+    </view>
+
+    <view class="datetime-row">
+      <picker mode="date" value="{{formDate}}" end="{{today}}" bindchange="bindDateChange">
+        <view class="picker-pill">📅 {{formDate}}</view>
+      </picker>
+      <picker mode="time" value="{{formTime}}" bindchange="bindTimeChange">
+        <view class="picker-pill">🕒 {{formTime}}</view>
+      </picker>
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">体温（℃）</view>
+      <input class="field-input" type="digit" placeholder="如 38.2，未测可留空" value="{{formTemperature}}" bindinput="bindTempInput" />
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">用药</view>
+      <view class="chip-wrap">
+        <view
+          wx:for="{{medicinePresets}}"
+          wx:key="name"
+          class="chip {{formMedicine === item.name ? 'active' : ''}}"
+          data-name="{{item.name}}"
+          bindtap="selectMedicinePreset"
+        >{{item.name}}</view>
+      </view>
+      <view class="med-input-row">
+        <input class="field-input med-name-input" placeholder="药品名称（可选）" maxlength="40" value="{{formMedicine}}" bindinput="bindMedicineInput" />
+        <input class="field-input med-dose-input" placeholder="剂量，如 2.5ml" maxlength="40" value="{{formDosage}}" bindinput="bindDosageInput" />
+      </view>
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">伴随症状（可多选）</view>
+      <view class="chip-wrap">
+        <view
+          wx:for="{{symptomOptions}}"
+          wx:key="name"
+          class="chip symptom-chip {{item.selected ? 'active' : ''}}"
+          data-name="{{item.name}}"
+          bindtap="toggleSymptom"
+        >{{item.name}}</view>
+      </view>
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">备注</view>
+      <input class="field-input" placeholder="如：物理降温、精神状态、医生叮嘱" maxlength="200" value="{{formNote}}" bindinput="bindNoteInput" />
+    </view>
+
+    <view class="form-actions">
+      <button class="btn-primary save-btn" disabled="{{saving}}" bindtap="saveRecord">{{editingId ? '保存修改' : '保存记录'}}</button>
+      <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving}}" bindtap="deleteRecord">删除</button>
+    </view>
+  </view>
+
+  <!-- 就诊摘要导出卡 -->
+  <view class="card summary-bar">
+    <view class="summary-bar-left">
+      <view class="summary-bar-title">🏥 就诊病程摘要</view>
+      <view class="summary-range-row">
+        <text class="range-pill {{summaryDays === 3 ? 'active' : ''}}" data-days="3" bindtap="setSummaryDays">近 3 天</text>
+        <text class="range-pill {{summaryDays === 7 ? 'active' : ''}}" data-days="7" bindtap="setSummaryDays">近 7 天</text>
+      </view>
+    </view>
+    <button class="copy-btn" bindtap="copySummary">一键复制</button>
+  </view>
+
+  <!-- 历史记录列表 -->
+  <view class="card">
+    <view class="list-head">
+      <text class="list-title">历史记录</text>
+      <text class="list-count">{{records.length}} 条（点击可编辑）</text>
+    </view>
+    <block wx:if="{{records.length > 0}}">
+      <view class="health-item {{editingId === item._id ? 'editing' : ''}}" wx:for="{{records}}" wx:key="_id" data-id="{{item._id}}" bindtap="startEdit">
+        <view class="health-item-top">
+          <text class="health-time">{{item.shortDate}} {{item.time}}</text>
+          <text class="temp-badge level-{{item.tempLevel}}" wx:if="{{item.hasTemp}}">{{item.tempText}} · {{item.tempLevelLabel}}</text>
+        </view>
+        <view class="health-med" wx:if="{{item.medicineName}}">💊 {{item.medicineName}}{{item.dosage ? ' · ' + item.dosage : ''}}</view>
+        <view class="health-symptoms" wx:if="{{item.symptoms.length > 0}}">
+          <text class="symptom-tag" wx:for="{{item.symptoms}}" wx:for-item="sym" wx:key="*this">{{sym}}</text>
+        </view>
+        <view class="health-note" wx:if="{{item.note}}">📝 {{item.note}}</view>
+      </view>
+    </block>
+    <view wx:else class="empty-tip">
+      <text class="empty-emoji">🩺</text>
+      {{loading ? '加载中...' : '暂无发热或用药记录，愿宝宝一直健健康康～'}}
+    </view>
+  </view>
+</view>

@@ -1,0 +1,411 @@
+const cloud = require('wx-server-sdk')
+const crypto = require('crypto')
+cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
+const db = cloud.database()
+const _ = db.command
+
+const COLLECTION = 'sleep_records'
+const PAGE_SIZE = 200
+const MAX_RECORDS = 1000
+const MAX_SLEEP_MINUTES = 24 * 60
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+
+function ongoingDocId(familyCode) {
+  return `sleep_ongoing_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
+}
+
+function isCollectionMissing(err) {
+  const code = err && (err.errCode || err.code)
+  const text = String((err && (err.errMsg || err.message)) || '')
+  return code === -502005 || code === 'DATABASE_COLLECTION_NOT_EXIST' || /collection.*not exist/i.test(text)
+}
+
+function isDocMissing(err) {
+  const code = err && (err.errCode || err.code)
+  const text = String((err && (err.errMsg || err.message)) || '')
+  return code === -502002 || code === 'DATABASE_DOCUMENT_NOT_EXIST' || /document.*not exist|cannot find document|not found/i.test(text)
+}
+
+function isValidDate(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return false
+  const parsed = new Date(`${date}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date
+}
+
+function isValidTime(time) {
+  const match = String(time || '').match(/^(\d{2}):(\d{2})$/)
+  if (!match) return false
+  const h = Number(match[1])
+  const m = Number(match[2])
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59
+}
+
+function toBeijingMs(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const [hh, mm] = timeStr.split(':').map(Number)
+  return Date.UTC(y, m - 1, d, hh, mm, 0) - BEIJING_OFFSET_MS
+}
+
+function calcDurationMinutes(startDate, startTime, endDate, endTime) {
+  return Math.round((toBeijingMs(endDate, endTime) - toBeijingMs(startDate, startTime)) / 60000)
+}
+
+function normalizeNote(value) {
+  if (value === undefined || value === null) return ''
+  return String(value).trim().slice(0, 200)
+}
+
+async function getOwnedRecord(_id, familyCode) {
+  try {
+    const res = await db.collection(COLLECTION).where({ _id, familyCode }).limit(1).get()
+    const record = res.data && res.data[0]
+    if (!record) return { error: 'record not found' }
+    return { record }
+  } catch (err) {
+    if (isCollectionMissing(err)) return { error: 'record not found' }
+    throw err
+  }
+}
+
+async function addWithCollectionInit(payload) {
+  try {
+    return await db.collection(COLLECTION).add({ data: payload })
+  } catch (err) {
+    if (!isCollectionMissing(err)) throw err
+    await db.createCollection(COLLECTION).catch(() => {})
+    return await db.collection(COLLECTION).add({ data: payload })
+  }
+}
+
+async function listRecords(familyCode, startDate, endDateExclusive) {
+  const condition = { familyCode }
+  if (startDate && endDateExclusive) {
+    condition.startDate = _.gte(startDate).and(_.lt(endDateExclusive))
+  } else if (startDate) {
+    condition.startDate = _.gte(startDate)
+  } else if (endDateExclusive) {
+    condition.startDate = _.lt(endDateExclusive)
+  }
+
+  try {
+    const [paged, ongoingRes] = await Promise.all([
+      (async () => {
+        const all = []
+        let skip = 0
+        while (all.length < MAX_RECORDS) {
+          const res = await db.collection(COLLECTION)
+            .where(condition)
+            .orderBy('startDate', 'desc')
+            .orderBy('startTime', 'desc')
+            .orderBy('_id', 'desc')
+            .skip(skip)
+            .limit(PAGE_SIZE)
+            .get()
+          const batch = res.data || []
+          all.push(...batch)
+          if (batch.length < PAGE_SIZE) break
+          skip += batch.length
+        }
+        return all
+      })(),
+      db.collection(COLLECTION)
+        .where({ familyCode, ongoing: true })
+        .orderBy('startDate', 'desc')
+        .orderBy('startTime', 'desc')
+        .limit(5)
+        .get()
+    ])
+    const seen = new Set(paged.map(r => r._id))
+    const ongoingExtra = (ongoingRes.data || []).filter(r => !seen.has(r._id))
+    return [...ongoingExtra, ...paged]
+  } catch (err) {
+    if (isCollectionMissing(err)) return []
+    throw err
+  }
+}
+
+async function completeOngoingAtomic({ _id, familyCode, instanceId, startDate, startTime, endDate, endTime, note, openid }) {
+  const activeId = ongoingDocId(familyCode)
+  let outcome = null
+  await db.runTransaction(async transaction => {
+    let current = null
+    try {
+      const res = await transaction.collection(COLLECTION).doc(_id).get()
+      current = res && res.data
+    } catch (err) {
+      if (isDocMissing(err) || isCollectionMissing(err)) {
+        outcome = { success: false, error: 'record not found' }
+        return
+      }
+      throw err
+    }
+    if (!current || current.familyCode !== familyCode) {
+      outcome = { success: false, error: 'record not found' }
+      return
+    }
+    if (!current.ongoing) {
+      outcome = { success: false, error: '该睡眠记录已结束' }
+      return
+    }
+    if (current.instanceId && current.instanceId !== instanceId) {
+      outcome = { success: false, error: '该睡眠计时已变化，请刷新后重试' }
+      return
+    }
+    const finalStartDate = startDate || current.startDate
+    const finalStartTime = startTime || current.startTime
+    const durationMinutes = calcDurationMinutes(finalStartDate, finalStartTime, endDate, endTime)
+    if (durationMinutes < 0) {
+      outcome = { success: false, error: '醒来时间不能早于入睡时间' }
+      return
+    }
+    if (durationMinutes > MAX_SLEEP_MINUTES) {
+      outcome = { success: false, error: '单次睡眠时长不能超过 24 小时，请改用编辑修正' }
+      return
+    }
+    const finalNote = note !== undefined ? normalizeNote(note) : (current.note || '')
+    if (_id === activeId) {
+      const completed = {
+        familyCode,
+        startDate: finalStartDate,
+        startTime: finalStartTime,
+        endDate,
+        endTime,
+        durationMinutes,
+        ongoing: false,
+        note: finalNote,
+        createBy: current.createBy || openid || '',
+        createTime: current.createTime || db.serverDate(),
+        updateBy: openid || '',
+        updateTime: db.serverDate()
+      }
+      const added = await transaction.collection(COLLECTION).add({ data: completed })
+      await transaction.collection(COLLECTION).doc(_id).remove()
+      outcome = { success: true, _id: added._id, durationMinutes }
+    } else {
+      await transaction.collection(COLLECTION).doc(_id).update({
+        data: {
+          startDate: finalStartDate,
+          startTime: finalStartTime,
+          endDate,
+          endTime,
+          durationMinutes,
+          ongoing: false,
+          note: finalNote,
+          updateBy: openid || '',
+          updateTime: db.serverDate()
+        }
+      })
+      outcome = { success: true, _id, durationMinutes }
+    }
+  })
+  return outcome || { success: false, error: 'record not found' }
+}
+
+async function mutateOngoingAtomic({ _id, familyCode, instanceId, mode, updateData }) {
+  let outcome = null
+  await db.runTransaction(async transaction => {
+    let current = null
+    try {
+      const res = await transaction.collection(COLLECTION).doc(_id).get()
+      current = res && res.data
+    } catch (err) {
+      if (isDocMissing(err) || isCollectionMissing(err)) {
+        outcome = { success: false, error: 'record not found' }
+        return
+      }
+      throw err
+    }
+    if (!current || current.familyCode !== familyCode) {
+      outcome = { success: false, error: 'record not found' }
+      return
+    }
+    if (current.instanceId && current.instanceId !== instanceId) {
+      outcome = { success: false, error: '该睡眠计时已变化，请刷新后重试' }
+      return
+    }
+    if (mode === 'remove') {
+      await transaction.collection(COLLECTION).doc(_id).remove()
+    } else {
+      if (!current.ongoing) {
+        outcome = { success: false, error: '该睡眠记录已结束' }
+        return
+      }
+      await transaction.collection(COLLECTION).doc(_id).update({ data: updateData })
+    }
+    outcome = { success: true }
+  })
+  return outcome || { success: false, error: 'record not found' }
+}
+
+exports.main = async event => {
+  const { action, familyCode, _id, instanceId, data, startDate, endDateExclusive } = event || {}
+  const { OPENID } = cloud.getWXContext()
+
+  if (!familyCode || typeof familyCode !== 'string' || !familyCode.trim()) {
+    return { success: false, error: 'familyCode required' }
+  }
+  const cleanFamily = familyCode.trim()
+
+  try {
+    if (action === 'list') {
+      if (startDate && !isValidDate(startDate)) return { success: false, error: 'invalid startDate' }
+      if (endDateExclusive && !isValidDate(endDateExclusive)) return { success: false, error: 'invalid endDateExclusive' }
+      const records = await listRecords(cleanFamily, startDate, endDateExclusive)
+      return { success: true, data: records }
+    }
+
+    if (action === 'start') {
+      if (!data || !isValidDate(data.startDate) || !isValidTime(data.startTime)) {
+        return { success: false, error: '请选择有效的入睡日期与时间' }
+      }
+      const activeId = ongoingDocId(cleanFamily)
+      const newInstanceId = crypto.randomBytes(12).toString('hex')
+      const payload = {
+        _id: activeId,
+        instanceId: newInstanceId,
+        familyCode: cleanFamily,
+        startDate: data.startDate,
+        startTime: data.startTime,
+        endDate: '',
+        endTime: '',
+        durationMinutes: 0,
+        ongoing: true,
+        note: normalizeNote(data.note),
+        createBy: OPENID || '',
+        createTime: db.serverDate()
+      }
+      try {
+        const res = await addWithCollectionInit(payload)
+        return { success: true, _id: res._id || activeId, instanceId: newInstanceId }
+      } catch (err) {
+        const existingRes = await db.collection(COLLECTION)
+          .where({ _id: activeId, familyCode: cleanFamily })
+          .limit(1)
+          .get()
+          .catch(() => null)
+        const existing = existingRes && existingRes.data && existingRes.data[0]
+        if (existing) {
+          return { success: false, error: '当前已有进行中的睡眠记录，请先点“已醒来”结束', existing }
+        }
+        throw err
+      }
+    }
+
+    if (action === 'stop') {
+      if (!_id) return { success: false, error: '_id required' }
+      if (!data || !isValidDate(data.endDate) || !isValidTime(data.endTime)) {
+        return { success: false, error: '请选择有效的醒来日期与时间' }
+      }
+      return await completeOngoingAtomic({
+        _id,
+        familyCode: cleanFamily,
+        instanceId,
+        endDate: data.endDate,
+        endTime: data.endTime,
+        note: data.note,
+        openid: OPENID
+      })
+    }
+
+    if (action === 'add') {
+      if (!data || !isValidDate(data.startDate) || !isValidTime(data.startTime) ||
+          !isValidDate(data.endDate) || !isValidTime(data.endTime)) {
+        return { success: false, error: '请填写完整的入睡与醒来时间' }
+      }
+      const durationMinutes = calcDurationMinutes(data.startDate, data.startTime, data.endDate, data.endTime)
+      if (durationMinutes < 1) return { success: false, error: '醒来时间必须晚于入睡时间' }
+      if (durationMinutes > MAX_SLEEP_MINUTES) return { success: false, error: '单次睡眠时长不能超过 24 小时' }
+      const payload = {
+        familyCode: cleanFamily,
+        startDate: data.startDate,
+        startTime: data.startTime,
+        endDate: data.endDate,
+        endTime: data.endTime,
+        durationMinutes,
+        ongoing: false,
+        note: normalizeNote(data.note),
+        createBy: OPENID || '',
+        createTime: db.serverDate()
+      }
+      const res = await addWithCollectionInit(payload)
+      return { success: true, _id: res._id, durationMinutes }
+    }
+
+    if (action === 'update') {
+      if (!_id || !data) return { success: false, error: '_id/data required' }
+      if (!isValidDate(data.startDate) || !isValidTime(data.startTime)) {
+        return { success: false, error: '请选择有效的入睡时间' }
+      }
+      const owned = await getOwnedRecord(_id, cleanFamily)
+      if (owned.error) return { success: false, error: owned.error }
+      const wantsCompleted = !owned.record.ongoing || Boolean(data.endDate || data.endTime)
+      if (owned.record.ongoing && wantsCompleted) {
+        if (!isValidDate(data.endDate) || !isValidTime(data.endTime)) {
+          return { success: false, error: '请选择有效的醒来时间' }
+        }
+        return await completeOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          instanceId,
+          startDate: data.startDate,
+          startTime: data.startTime,
+          endDate: data.endDate,
+          endTime: data.endTime,
+          note: data.note,
+          openid: OPENID
+        })
+      }
+      const updatePayload = {
+        startDate: data.startDate,
+        startTime: data.startTime,
+        note: normalizeNote(data.note),
+        updateBy: OPENID || '',
+        updateTime: db.serverDate()
+      }
+      if (owned.record.ongoing) {
+        return await mutateOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          instanceId,
+          mode: 'update',
+          updateData: updatePayload
+        })
+      }
+      if (wantsCompleted) {
+        if (!isValidDate(data.endDate) || !isValidTime(data.endTime)) {
+          return { success: false, error: '请选择有效的醒来时间' }
+        }
+        const durationMinutes = calcDurationMinutes(data.startDate, data.startTime, data.endDate, data.endTime)
+        if (durationMinutes < 1) return { success: false, error: '醒来时间必须晚于入睡时间' }
+        if (durationMinutes > MAX_SLEEP_MINUTES) return { success: false, error: '单次睡眠时长不能超过 24 小时' }
+        updatePayload.endDate = data.endDate
+        updatePayload.endTime = data.endTime
+        updatePayload.durationMinutes = durationMinutes
+        updatePayload.ongoing = false
+      }
+      await db.collection(COLLECTION).doc(_id).update({ data: updatePayload })
+      return { success: true }
+    }
+
+    if (action === 'remove') {
+      if (!_id) return { success: false, error: '_id required' }
+      if (_id === ongoingDocId(cleanFamily) || instanceId) {
+        return await mutateOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          instanceId,
+          mode: 'remove'
+        })
+      }
+      const owned = await getOwnedRecord(_id, cleanFamily)
+      if (owned.error) return { success: false, error: owned.error }
+      await db.collection(COLLECTION).doc(_id).remove()
+      return { success: true }
+    }
+
+    return { success: false, error: 'unknown action' }
+  } catch (err) {
+    console.error(err)
+    return { success: false, error: err.message }
+  }
+}
