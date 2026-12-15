@@ -299,21 +299,24 @@ test('vaccine initialization completing after hide invalidates but cannot reopen
   assert.strictEqual(env.watchers.length, 0)
 })
 
-test('vaccine birthday rebuild validates clear success before changing the birthday or cache', async () => {
+test('vaccine birthday change recalculates planned dates without clearing records and validates success', async () => {
   for (const success of [false, true]) {
-    const env = makeEnv({ call: request => Promise.resolve({ result: { success: request.data.action === 'clear' ? success : true, data: vaccines } }) })
+    const env = makeEnv({ call: request => Promise.resolve({ result: { success: request.data.action === 'recalculatePlanned' ? success : true, data: vaccines } }) })
     const page = env.load('pages/vaccine/vaccine.js')
     page.onShow(); await flush()
     page.clearAndReinit('2026-03-01'); await flush()
+    assert.ok(!env.calls.some(call => call.data.action === 'clear'), 'birthday change must never clear family vaccine history')
+    const recalc = env.calls.find(call => call.data.action === 'recalculatePlanned')
+    assert.ok(recalc && Array.isArray(recalc.data.records) && recalc.data.records.length > 0)
     assert.strictEqual(env.storage.babyBirthDate, success ? '2026-03-01' : '2026-02-24')
     assert.strictEqual(env.invalidations.length, success ? 1 : 0)
     page.onHide()
   }
 })
 
-test('a previous family rebuild cannot change the new family birthday after its clear returns', async () => {
+test('a previous family birthday recalculation cannot change the new family birthday after returning', async () => {
   const pending = deferred()
-  const env = makeEnv({ call: request => request.data.action === 'clear' ? pending.promise : Promise.resolve({ result: { success: true, data: vaccines } }) })
+  const env = makeEnv({ call: request => request.data.action === 'recalculatePlanned' ? pending.promise : Promise.resolve({ result: { success: true, data: vaccines } }) })
   const page = env.load('pages/vaccine/vaccine.js')
   page.onShow(); await flush()
   page.clearAndReinit('2026-03-01')

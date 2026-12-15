@@ -1,7 +1,7 @@
 const assert = require('assert')
 const Module = require('module')
 
-const rows = Array.from({ length: 201 }, (_, i) => ({
+const rows = Array.from({ length: 2001 }, (_, i) => ({
   _id: 'r' + i, familyCode: 'stats-family', date: '2026-10-24', time: '12:00',
   breastMilk: 30, formula: 20, stool: i === 0, solidFood: i === 0, solidFoodGrams: i === 0 ? 10 : 0,
   note: 'not needed for statistics', images: ['not-needed']
@@ -49,19 +49,20 @@ main({ familyCode: 'stats-family', range: 'all' }).then(result => {
   assert.strictEqual(queries.length, 3)
   const required = ['date', 'time', '_id', 'breastMilk', 'formula', 'waterMl', 'stool', 'solidFood', 'solidFoodGrams'].sort()
   queries.forEach(query => {
+    assert.strictEqual(query.size, 1000, 'statistics query should use the server-side 1000-row page limit')
     assert.ok(query.fields, 'statistics query should project only aggregation and stable-sort fields')
     assert.deepStrictEqual(Object.keys(query.fields).filter(key => query.fields[key]).sort(), required)
     assert.deepStrictEqual(query.orders, [['date', 'desc'], ['time', 'desc'], ['_id', 'desc']])
   })
-  assert.strictEqual(result.stats.totalCount, 201)
-  assert.strictEqual(result.stats.totalMilk, 201 * 50)
+  assert.strictEqual(result.stats.totalCount, 2001)
+  assert.strictEqual(result.stats.totalMilk, 2001 * 50)
   assert.strictEqual(result.stats.totalStool, 2)
   assert.strictEqual(result.stats.totalSolid, 2)
   assert.strictEqual(result.stats.totalSolidGrams, 25)
   assert.strictEqual(result.stats.totalWaterMl, 75)
   assert.strictEqual(result.dailyStats.length, 2)
   assert.deepStrictEqual(result.dailyStats.map(d => [d.date, d.waterMl, d.feedingCount, d.total]), [
-    ['2026-10-24', 40, 201, 201 * 50], ['2026-10-23', 35, 0, 0]
+    ['2026-10-24', 40, 2001, 2001 * 50], ['2026-10-23', 35, 0, 0]
   ])
   assert.strictEqual(result.dailyStats[0].stoolCount, 2)
   console.log('ok - statistics project required fields while preserving all pages, stable sort and totals')

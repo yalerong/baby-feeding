@@ -82,3 +82,18 @@ emptyPage.drawChart([])
 assert.deepStrictEqual(emptyPage.data.chartHitAreas, [])
 assert.strictEqual(emptyPage.data.selectedChartItem, null)
 console.log('ok - empty stats clear hit areas and the selected point')
+
+// 堆叠柱状图只有顶部段（奶粉）有顶部圆角，下层（母乳）顶部平齐，不会在衔接处反向圆角
+const { page: stackedPage } = makePage()
+const calls = []
+const originalRoundRect = stackedPage.roundRect
+stackedPage.roundRect = function(ctx, x, y, w, h, r, fill) {
+  calls.push({ color: ctx.fillStyle, r })
+  return originalRoundRect.call(this, ctx, x, y, w, h, r, fill)
+}
+stackedPage.drawChart([{ date: '2026-10-03', breast: 60, formula: 90, total: 150 }])
+assert.deepStrictEqual(calls, [
+  { color: '#96D5B0', r: { tl: 0, tr: 0, bl: 0, br: 0 } },
+  { color: '#7DBBE8', r: { tl: 3, tr: 3, bl: 0, br: 0 } }
+])
+console.log('ok - stacked milk bars round only the top corners of the upper segment')

@@ -22,7 +22,10 @@
     <view class="chart-selection {{selectedChartItem && selectedChartItem.type === 'breast' ? 'breast-selected' : 'formula-selected'}}" wx:if="{{selectedChartItem}}">
       <view class="selection-main">
         <text class="selection-date">{{selectedChartItem.date}}</text>
-        <text class="selection-type" wx:if="{{selectedChartItem.value > 0}}">{{selectedChartItem.typeLabel}} {{selectedChartItem.value}}ml</text>
+        <view class="selection-actions">
+          <text class="selection-type" wx:if="{{selectedChartItem.value > 0}}">{{selectedChartItem.typeLabel}} {{selectedChartItem.value}}ml</text>
+          <text class="selection-clear" bindtap="clearChartSelection">查看全部</text>
+        </view>
       </view>
       <view class="selection-detail">
         <text>喂养 {{selectedChartItem.feedingCount}} 次</text>

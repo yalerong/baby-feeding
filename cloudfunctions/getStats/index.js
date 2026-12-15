@@ -4,7 +4,7 @@ const db = cloud.database()
 const _ = db.command
 const dateRange = require('./dateRange.js')
 
-const PAGE_SIZE = 100
+const PAGE_SIZE = 1000
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 
 async function fetchAll(conditions) {

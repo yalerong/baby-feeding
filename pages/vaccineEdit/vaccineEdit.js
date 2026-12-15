@@ -43,8 +43,9 @@ Page({
     this.setData({ today: todayStr })
 
     if (options.id) {
-      this.setData({ _id: options.id })
-      this.loadRecord(options.id)
+      const id = decodeURIComponent(options.id)
+      this.setData({ _id: id })
+      this.loadRecord(id)
     } else {
       this.setData({ isCustom: true, category: '自定义' })
     }

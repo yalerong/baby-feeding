@@ -27,6 +27,7 @@ exports.main = async (event) => {
   const docs = []
   for (const r of records) {
     if (!r || typeof r !== 'object') return { success: false, error: 'valid records required' }
+    if (!r.date || !r.time) return { success: false, error: 'date/time required' }
     const milk = normalizeMilk(r)
     if (!milk) return { success: false, error: 'finite non-negative milk quantities required' }
     const waterMl = normalizeWaterMl(r.waterMl)

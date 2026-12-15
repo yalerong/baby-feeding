@@ -206,6 +206,34 @@ test('trial synchronization stays with the saved record family after local stora
   assert.ok(calls.every(call => call.data.familyCode === 'FAMILY-A'))
 })
 
+test('negative or malformed milk inputs are rejected before calling the cloud function', () => {
+  for (const patch of [{ breastMilk: '-10', formula: '' }, { breastMilk: '', formula: '-5' }, { breastMilk: '', formula: 'abc' }]) {
+    const { page, saves, toasts } = world()
+    page.setData({ isEdit: false, ...patch })
+    page.submit()
+    assert.strictEqual(saves.length, 0)
+    assert.ok(toasts.some(t => t.includes('大于等于0')))
+  }
+})
+
+test('edit skips client photo deletion when the cloud function already cleaned removed photos', async () => {
+  for (const photosCleaned of [true, false]) {
+    const env = world(original('成型，黄，中'))
+    await env.page.loadRecord('record-1')
+    const clientDeletes = []
+    wx.removeStorageSync = () => {}
+    wx.navigateBack = () => {}
+    wx.cloud.deleteFile = options => { clientDeletes.push(...options.fileList); return Promise.resolve() }
+    wx.cloud.callFunction = () => Promise.resolve({ result: { success: true, photosCleaned } })
+    env.page._addActive = true
+    env.page._addFamilyCode = 'FAMILY'
+    env.page.syncSolidFoodTrial = () => Promise.resolve({ status: 'noop', message: '' })
+    env.saveRecord.call(env.page, { familyCode: 'FAMILY', date: '2026-11-03', time: '09:00', breastMilk: 90, formula: 0, total: 90, images: [] })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.strictEqual(clientDeletes.length, photosCleaned ? 0 : 1)
+  }
+})
+
 ;(async () => {
   let failed = 0
   for (const entry of tests) {

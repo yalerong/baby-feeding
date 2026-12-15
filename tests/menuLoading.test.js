@@ -272,6 +272,18 @@ test('an older standalone trial reload cannot override a newer reload', async ()
   assert.strictEqual(host.page._trialLoading, false)
 })
 
+test('opening a week from monthly view always aligns weekStart to Monday', async () => {
+  const host = makePage()
+  host.page.onShow()
+  await loaded(host)
+  // 2026-09-01 是周二，openWeek 必须规整为周一 2026-08-31，确保与周视图读写同一份周菜单文档
+  host.page.openWeek({ currentTarget: { dataset: { week: '2026-09-01' } } })
+  assert.strictEqual(host.page.data.viewMode, 'week')
+  assert.strictEqual(host.page.data.weekStart, '2026-08-31')
+  const latestWeekRead = host.calls.filter(call => call.name === 'weeklyMenu').at(-1)
+  assert.strictEqual(latestWeekRead.data.weekStart, '2026-08-31')
+})
+
 ;(async () => {
   let failed = 0
   for (const item of tests) {

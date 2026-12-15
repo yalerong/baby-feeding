@@ -158,20 +158,31 @@ test('defaults planning week to the first complementary food week before 6 month
   assert.strictEqual(weekStart, '2026-08-24')
 })
 
-test('monthly menu is composed from four consecutive weekly menus', () => {
+test('monthly menu aligns weeks to Mondays and covers the full month', () => {
   const month = menuData.generateMonthlyMenu({
     birthDate: '2026-02-24',
     monthStart: '2026-09-01'
   })
 
-  assert.strictEqual(month.weeks.length, 4)
   assert.deepStrictEqual(month.weeks.map(w => w.weekStart), [
-    '2026-09-01',
-    '2026-09-08',
-    '2026-09-15',
-    '2026-09-22'
+    '2026-08-31',
+    '2026-09-07',
+    '2026-09-14',
+    '2026-09-21',
+    '2026-09-28'
   ])
   assert.ok(month.weeks.every(w => w.status === 'ready'))
+
+  const exactFourWeeks = menuData.generateMonthlyMenu({
+    birthDate: '2026-02-24',
+    monthStart: '2027-02-01'
+  })
+  assert.deepStrictEqual(exactFourWeeks.weeks.map(w => w.weekStart), [
+    '2027-02-01',
+    '2027-02-08',
+    '2027-02-15',
+    '2027-02-22'
+  ])
 })
 
 test('dish detail includes recipe, nutrition tags, texture and cautions', () => {

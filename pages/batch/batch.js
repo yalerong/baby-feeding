@@ -179,11 +179,12 @@ Page({
         wx.showToast({ title: '饮水量请填非负整数', icon: 'none' })
         return
       }
-      if (waterMl > 0 && !r.time) {
-        wx.showToast({ title: '请选择饮水时间', icon: 'none' })
+      const hasContent = breast > 0 || formula > 0 || waterMl > 0 || r.stool
+      if (hasContent && !r.time) {
+        wx.showToast({ title: '有记录的行请先选择时间', icon: 'none' })
         return
       }
-      if (r.time && (breast > 0 || formula > 0 || waterMl > 0 || r.stool)) {
+      if (r.time && hasContent) {
         validRows.push({
           date: this.data.date,
           time: r.time,

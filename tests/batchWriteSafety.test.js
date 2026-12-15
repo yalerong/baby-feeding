@@ -96,6 +96,19 @@ async function main() {
   assert.deepStrictEqual(env.calls[0].data.records.map(r => [r.total, r.waterMl]), [[120, 15], [0, 25]])
   console.log('ok - batch preview and submission keep plain water separate from milk')
 
+  for (const incomplete of [
+    { time: '', breastMilk: '', formula: '120', waterMl: '', stool: false, stoolDesc: '' },
+    { time: '', breastMilk: '', formula: '', waterMl: '', stool: true, stoolDesc: '黄' },
+    { time: '', breastMilk: '', formula: '', waterMl: '20', stool: false, stoolDesc: '' }
+  ]) {
+    env = world()
+    env.page.data.rows = [{ ...row }, incomplete]
+    env.page.submitBatch()
+    assert.strictEqual(env.calls.length, 0, 'a filled row without time must block submission instead of being dropped')
+    assert.ok(env.toasts.some(title => title.includes('选择时间')))
+  }
+  console.log('ok - batch submission rejects filled milk, stool or water rows missing a time')
+
   env = world()
   env.page.saveRows('FAMILY', [{ ...row }])
   const firstToken = env.calls[0].data.requestId

@@ -70,11 +70,7 @@ Page({
     }
   },
 
-  initPlan(birthDate, familyCode, context = this._vaccineContext) {
-    if (!this.isVaccineContextCurrent(context)) return
-    wx.showLoading({ title: '初始化计划...', mask: true })
-    context.loading = true
-
+  buildPresetRecords(birthDate) {
     const records = []
     VACCINE_SCHEDULES.forEach(v => {
       v.doses.forEach(d => {
@@ -82,6 +78,7 @@ Page({
           vaccineName: v.name,
           category: v.category,
           dose: d.dose,
+          intervalDays: d.intervalDays || 0,
           plannedDate: dateUtil.addMonths(birthDate, d.minAgeMonth),
           actualDate: '',
           status: 'planned',
@@ -90,6 +87,15 @@ Page({
         })
       })
     })
+    return records
+  },
+
+  initPlan(birthDate, familyCode, context = this._vaccineContext) {
+    if (!this.isVaccineContextCurrent(context)) return
+    wx.showLoading({ title: '初始化计划...', mask: true })
+    context.loading = true
+
+    const records = this.buildPresetRecords(birthDate)
 
     wx.cloud.callFunction({
       name: 'batchVaccine',
@@ -239,21 +245,26 @@ Page({
   },
 
   clearAndReinit(birthDate) {
+    const context = this._vaccineContext
+    if (!birthDate || birthDate === this.data.birthDate || !this.isVaccineContextCurrent(context) || context.rebuilding) return
+    context.rebuilding = true
     wx.showModal({
-      title: '提示',
-      content: '修改出生日期将重新生成疫苗计划，是否继续？',
+      title: '更新预计接种日期',
+      content: '修改出生日期后，将按新生日重算未接种疫苗的预计日期；已接种记录、手动调整日期和自定义疫苗会保留，是否继续？',
       success: (res) => {
-        if (!res.confirm) return
-        const context = this._vaccineContext
-        if (!this.isVaccineContextCurrent(context)) return
+        if (!res.confirm || !this.isVaccineContextCurrent(context)) {
+          context.rebuilding = false
+          return
+        }
         wx.showLoading({ title: '更新中...', mask: true })
         context.loading = true
         const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
         wx.cloud.callFunction({
           name: 'batchVaccine',
-          data: { action: 'clear', familyCode }
+          data: { action: 'recalculatePlanned', familyCode, records: this.buildPresetRecords(birthDate) }
         }).then(res => {
-          if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'clear failed')
+          context.rebuilding = false
+          if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'recalculate failed')
           pageSnapshot.invalidate('vaccine')
           if ((wx.getStorageSync('familyCode') || 'FAMILY') !== context.familyCode ||
               (wx.getStorageSync('babyBirthDate') || '') !== context.birthDate) return
@@ -263,18 +274,22 @@ Page({
           this.hideVaccineLoading(context)
           this.onShow()
         }).catch(err => {
+          context.rebuilding = false
           if (!this.isVaccineContextCurrent(context)) return
           this.hideVaccineLoading(context)
           console.error(err)
           wx.showToast({ title: '更新失败', icon: 'none' })
         })
+      },
+      fail: () => {
+        context.rebuilding = false
       }
     })
   },
 
   goEdit(e) {
     const id = e.currentTarget.dataset.id
-    wx.navigateTo({ url: '/pages/vaccineEdit/vaccineEdit?id=' + id })
+    wx.navigateTo({ url: '/pages/vaccineEdit/vaccineEdit?id=' + encodeURIComponent(id) })
   },
 
   showActions(e) {
@@ -284,7 +299,7 @@ Page({
       itemColor: '#333',
       success: (res) => {
         if (res.tapIndex === 0) {
-          wx.navigateTo({ url: '/pages/vaccineEdit/vaccineEdit?id=' + item._id })
+          wx.navigateTo({ url: '/pages/vaccineEdit/vaccineEdit?id=' + encodeURIComponent(item._id) })
         } else if (res.tapIndex === 1) {
           wx.showModal({
             title: '确认删除',

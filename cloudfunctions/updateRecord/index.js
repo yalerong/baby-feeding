@@ -3,13 +3,14 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 const { normalizeSolidFood, normalizeImages } = require('./validation.js')
 const { normalizeMilk, normalizeWaterMl } = require('./milkValidation.js')
+const { deleteFeedingPhotos } = require('./photoCleanup.js')
 
 exports.main = async (event) => {
   const { _id, familyCode, date, time, breastMilk, formula, stool, stoolDesc, solidFood, solidFoodDishId, solidFoodDishName, solidFoodGrams, solidFoodFoods, images } = event
   const { OPENID } = cloud.getWXContext()
 
-  if (!_id || !familyCode) {
-    return { success: false, error: '_id/familyCode required' }
+  if (!_id || !familyCode || !date || !time) {
+    return { success: false, error: '_id/familyCode/date/time required' }
   }
   const milk = normalizeMilk({ breastMilk, formula })
   if (!milk) return { success: false, error: 'finite non-negative milk quantities required' }
@@ -27,6 +28,9 @@ exports.main = async (event) => {
       return { success: false, error: 'familyCode mismatch' }
     }
 
+    const existingImages = Array.isArray(existing.data.images) ? existing.data.images : []
+    const nextImages = images === undefined ? existingImages : normalizeImages(images)
+
     const res = await db.collection('feeding_records').doc(_id).update({
       data: {
         date,
@@ -40,12 +44,14 @@ exports.main = async (event) => {
         solidFoodFoods: solidFoodFoods === undefined && normalizedSolidFood.solidFood
           ? (Array.isArray(existing.data.solidFoodFoods) ? existing.data.solidFoodFoods : [])
           : normalizedSolidFood.solidFoodFoods,
-        images: images === undefined ? (Array.isArray(existing.data.images) ? existing.data.images : []) : normalizeImages(images),
+        images: nextImages,
         updateBy: OPENID || '',
         updateTime: db.serverDate()
       }
     })
-    return { success: true, stats: res.stats }
+    const removedImages = images === undefined ? [] : existingImages.filter(id => !nextImages.includes(id))
+    const photosCleaned = await deleteFeedingPhotos(cloud, removedImages)
+    return { success: true, stats: res.stats, photosCleaned }
   } catch (err) {
     console.error(err)
     return { success: false, error: err.message }
