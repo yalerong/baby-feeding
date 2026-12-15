@@ -7,6 +7,7 @@ const pageSnapshot = require('../../utils/pageSnapshot.js')
 const dailyReviewError = require('../../utils/dailyReviewError.js')
 const { recordIcons } = require('../../utils/recordIcons.js')
 const recordPhotos = require('../../utils/recordPhotos.js')
+const vaccineAlert = require('../../utils/vaccineAlert.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 
@@ -71,6 +72,15 @@ Page({
       statusText: '',
       actionText: ''
     },
+    vaccineAlert: {
+      visible: false,
+      overdueCount: 0,
+      upcomingCount: 0,
+      totalCount: 0,
+      isOverdue: false,
+      title: '',
+      desc: ''
+    },
     todayStats: {
       count: 0,
       total: 0,
@@ -102,6 +112,7 @@ Page({
       this.setData({
         dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 },
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
+        vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
         feedingPeriodRecommendations: {
           daytime: { minutes: 240, sampleCount: 0, usingDefault: true },
           nighttime: { minutes: 240, sampleCount: 0, usingDefault: true }
@@ -184,6 +195,7 @@ Page({
     const reminder = dateUtil.supplementReminder(wx.getStorageSync('babyBirthDate') || '', today)
     const supplementName = (date === today && reminder.name) ? reminder.name : ''
     const reviewDate = feedingAudit.getPreviousDayReviewDate(today) || ''
+    const vaccineAlertUntil = today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
 
     const cacheKey = feedingReminderCache.getKey(familyCode, today)
     const cachedRecommendation = wx.getStorageSync(cacheKey)
@@ -213,7 +225,7 @@ Page({
       return pending
     }
     if (this._homeSummaryUnavailable) return fallback()
-    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName })
+    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName, vaccineAlertUntil })
     return pageSnapshot.fetch('home', pendingKey, () => wx.cloud.callFunction({
       name: 'homeSummary',
       data: {
@@ -221,7 +233,8 @@ Page({
         date,
         reviewDate,
         supplementName,
-        recommendation: null
+        recommendation: null,
+        ...(vaccineAlertUntil ? { vaccineAlertUntil } : {})
       }
     })).then(res => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
@@ -245,6 +258,10 @@ Page({
       if (supplementName && result.supplementTaken !== null &&
         this.data.todayDate === today && this.data.supplementReminder.name === supplementName) {
         this.applySupplementReminder(reminder, !!result.supplementTaken)
+      }
+
+      if (vaccineAlertUntil && Array.isArray(result.upcomingVaccines) && this.data.todayDate === today) {
+        this.setData({ vaccineAlert: vaccineAlert.buildVaccineAlert(result.upcomingVaccines, today) })
       }
 
       if (reviewDate && result.review &&
@@ -575,13 +592,38 @@ Page({
     this.refreshBaby(this.data.todayDate)
   },
 
-  bindDateChange(e) {
-    const date = e.detail.value
+  switchToDate(date) {
+    if (!date || date === this.data.currentDate) return
+    if (this.data.todayDate && date > this.data.todayDate) return
     this.stopFeedingSync()
     this.setData({ currentDate: date }, () => {
       this.refreshSupplementReminder()
     })
     this.fetchRecords(date)
+  },
+
+  bindDateChange(e) {
+    this.switchToDate(e.detail.value)
+  },
+
+  prevDay() {
+    if (!this.data.currentDate) return
+    this.switchToDate(dateUtil.addDays(this.data.currentDate, -1))
+  },
+
+  nextDay() {
+    if (!this.data.currentDate || !this.data.todayDate || this.data.currentDate >= this.data.todayDate) return
+    this.switchToDate(dateUtil.addDays(this.data.currentDate, 1))
+  },
+
+  viewReviewDay() {
+    const reviewDate = this.data.dailyReview && this.data.dailyReview.date
+    if (!reviewDate) return
+    this.switchToDate(reviewDate)
+  },
+
+  goVaccine() {
+    wx.switchTab({ url: '/pages/vaccine/vaccine' })
   },
 
   fetchRecords(date) {

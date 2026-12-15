@@ -21,6 +21,12 @@ Page({
       breast: 0,
       formula: 0
     },
+    extraAvgStats: {
+      waterDays: 0,
+      waterMl: 0,
+      solidDays: 0,
+      solidGrams: 0
+    },
     chartHasData: false,
     displayDailyStats: [],
     viewMode: 'chart',
@@ -133,6 +139,7 @@ Page({
     this.setData({
       stats: this.calculateStatsFromDaily(dailyStats),
       avgStats: this.calculateAverageStats(dailyStats),
+      extraAvgStats: this.calculateExtraAverageStats(dailyStats),
       chartHasData: !isAll && dailyStats.length > 0,
       displayDailyStats: isAll ? [] : dailyStats,
       monthList: isAll ? this.generateMonthList(dailyStats) : [],
@@ -199,6 +206,19 @@ Page({
     }
   },
 
+  calculateExtraAverageStats(dailyStats) {
+    const waterDays = dailyStats.filter(item => (item.waterMl || 0) > 0)
+    const solidDays = dailyStats.filter(item => (item.solidGrams || 0) > 0)
+    const totalWaterMl = waterDays.reduce((sum, item) => sum + (item.waterMl || 0), 0)
+    const totalSolidGrams = solidDays.reduce((sum, item) => sum + (item.solidGrams || 0), 0)
+    return {
+      waterDays: waterDays.length,
+      waterMl: waterDays.length ? Math.round(totalWaterMl / waterDays.length) : 0,
+      solidDays: solidDays.length,
+      solidGrams: solidDays.length ? Math.round(totalSolidGrams / solidDays.length) : 0
+    }
+  },
+
   generateMonthList(dailyStats) {
     const monthMap = {}
     dailyStats.forEach(item => {
@@ -245,6 +265,7 @@ Page({
       viewMode: 'monthDetail',
       stats: this.calculateStatsFromDaily(monthData),
       avgStats: this.calculateAverageStats(monthData),
+      extraAvgStats: this.calculateExtraAverageStats(monthData),
       chartHasData: monthData.length > 0,
       displayDailyStats: monthData,
       selectedChartItem: null,
@@ -261,6 +282,7 @@ Page({
       viewMode: 'monthList',
       stats: this.calculateStatsFromDaily(dailyStats),
       avgStats: this.calculateAverageStats(dailyStats),
+      extraAvgStats: this.calculateExtraAverageStats(dailyStats),
       chartHasData: false,
       displayDailyStats: [],
       selectedChartItem: null,
@@ -427,6 +449,7 @@ Page({
       selectedChartItem: null,
       stats: this.calculateStatsFromDaily(all),
       avgStats: this.calculateAverageStats(all),
+      extraAvgStats: this.calculateExtraAverageStats(all),
       displayDailyStats: all
     }, () => this.drawChart(all))
   },
@@ -485,6 +508,7 @@ Page({
       selectedChartItem: hit.data,
       stats: this.calculateStatsFromDaily(selectedDay ? [selectedDay] : []),
       avgStats: this.calculateAverageStats(selectedDay ? [selectedDay] : []),
+      extraAvgStats: this.calculateExtraAverageStats(selectedDay ? [selectedDay] : []),
       displayDailyStats: selectedDay ? [selectedDay] : []
     }, () => this.drawChart(this._dailyStats))
   },

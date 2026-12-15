@@ -41,6 +41,7 @@ exports.main = async (event) => {
       waterMl,
       stool: Boolean(r.stool),
       stoolDesc: r.stoolDesc || '',
+      note: String(r.note == null ? '' : r.note).trim().slice(0, 200),
       createBy: OPENID || '',
       createTime: now
     })
@@ -64,6 +65,7 @@ exports.main = async (event) => {
         const fields = ['familyCode', 'date', 'time', 'breastMilk', 'formula', 'total', 'stool', 'stoolDesc']
         if (saved.every(({ data }, index) => data &&
           normalizeWaterMl(data.waterMl) === docs[index].waterMl &&
+          String(data.note == null ? '' : data.note) === docs[index].note &&
           fields.every(field => data[field] === docs[index][field]))) {
           return { success: true, count: docs.length, ids: docs.map(doc => doc._id) }
         }

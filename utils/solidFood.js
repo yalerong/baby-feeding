@@ -183,6 +183,39 @@ function rankFrequentDishes({ records, ageMonth, limit, customDishes, libraryDis
   return result
 }
 
+// 从周菜单里取出指定日期计划好的辅食（早餐/午餐/晚餐/加餐），供录入页一键带入
+function plannedDishesForDate(plan, date, mealLabels = menuData.MEAL_LABELS) {
+  if (!plan || !Array.isArray(plan.days) || !date) return []
+  const day = plan.days.find(item => item && item.date === date)
+  if (!day || !day.meals) return []
+  const result = []
+  ;['breakfast', 'lunch', 'dinner', 'snack'].forEach(mealType => {
+    ;(day.meals[mealType] || []).forEach(dish => {
+      if (!dish || !dish.name) return
+      const catalogDish = dish.id && !dish.isCustom ? menuData.getDishById(dish.id) : null
+      const foods = catalogDish ? [] : (
+        Array.isArray(dish.foods) && dish.foods.length
+          ? dish.foods.slice()
+          : (dish.ingredients || []).reduce((acc, ingredient) => {
+            menuData.canonicalizeIngredient(ingredient).forEach(food => {
+              if (!acc.includes(food)) acc.push(food)
+            })
+            return acc
+          }, [])
+      )
+      result.push({
+        id: catalogDish ? catalogDish.id : '',
+        name: dish.name,
+        imageEmoji: dish.imageEmoji || (catalogDish ? catalogDish.imageEmoji : '🍱'),
+        mealType,
+        mealLabel: (mealLabels && mealLabels[mealType]) || mealType,
+        foods
+      })
+    })
+  })
+  return result
+}
+
 module.exports = {
   normalize,
   restoreLastSelection,
@@ -190,6 +223,7 @@ module.exports = {
   rankFrequentDishes,
   getCanonicalFoods,
   customDishesFromPlan,
+  plannedDishesForDate,
   libraryDishesFromDocs,
   normalizeFoods,
   getQuickFoodNames,

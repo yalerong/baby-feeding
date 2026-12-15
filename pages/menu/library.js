@@ -1,6 +1,8 @@
 // 菜谱库、菜单大厅与菜库筛选相关的方法。由 menu.js 通过 Object.assign 挂到 Page 上，方法名与 wxml 绑定保持一致。
 
 const menuData = require('../../utils/menuData.js')
+const menuShopping = require('../../utils/menuShopping.js')
+const menuStorage = require('../../utils/menuStorage.js')
 
 module.exports = {
   // 家庭菜谱库：家长自己写过的菜，跨周复用
@@ -191,6 +193,66 @@ module.exports = {
 
   closeCatalog() {
     this.setData({ viewMode: 'week' })
+  },
+
+  getShoppingKey() {
+    const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
+    return menuStorage.shoppingKey(familyCode, this.data.weekStart)
+  },
+
+  openShoppingList() {
+    if (!this.data.currentPlan || this.data.currentPlan.status !== 'ready') return
+    this.setData({ viewMode: 'shopping' })
+    this.buildShoppingListView(this.data.shoppingScope || 'remaining')
+  },
+
+  closeShoppingList() {
+    this.setData({ viewMode: 'week' })
+  },
+
+  buildShoppingListView(scope = this.data.shoppingScope || 'remaining') {
+    const plan = this.data.currentPlan
+    if (!plan || plan.status !== 'ready') {
+      this.setData({ shoppingItems: [], shoppingDayCount: 0, shoppingCheckedCount: 0 })
+      return
+    }
+    const saved = wx.getStorageSync(this.getShoppingKey())
+    const checked = saved && typeof saved === 'object' ? saved : {}
+    const result = menuShopping.buildShoppingList({ plan, today: this.data.today, scope, checked })
+    this.setData({
+      shoppingItems: result.items,
+      shoppingScope: result.scopeUsed,
+      shoppingDayCount: result.dayCount,
+      shoppingCheckedCount: result.items.filter(item => item.checked).length
+    })
+  },
+
+  setShoppingScope(e) {
+    const scope = e.currentTarget.dataset.scope === 'all' ? 'all' : 'remaining'
+    this.buildShoppingListView(scope)
+  },
+
+  toggleShoppingItem(e) {
+    const name = e.currentTarget.dataset.name
+    if (!name) return
+    const key = this.getShoppingKey()
+    const saved = wx.getStorageSync(key)
+    const checked = saved && typeof saved === 'object' ? { ...saved } : {}
+    if (checked[name]) delete checked[name]
+    else checked[name] = true
+    wx.setStorageSync(key, checked)
+    this.buildShoppingListView(this.data.shoppingScope)
+  },
+
+  clearShoppingChecked() {
+    wx.removeStorageSync(this.getShoppingKey())
+    this.buildShoppingListView(this.data.shoppingScope)
+    wx.showToast({ title: '已清空勾选', icon: 'none' })
+  },
+
+  copyShoppingList() {
+    const text = menuShopping.formatShoppingText(this.data.shoppingItems, this.data.weekStart, this.data.shoppingScope)
+    wx.setClipboardData({ data: text })
   },
 
   setCatalogFilter(e) {

@@ -5,7 +5,7 @@
     </view>
     <view class="form-item">
       <view class="form-label">日期</view>
-      <picker mode="date" value="{{date}}" bindchange="bindDateChange">
+      <picker mode="date" value="{{date}}" end="{{today}}" bindchange="bindDateChange">
         <view class="picker-value">{{date}}</view>
       </picker>
     </view>
@@ -79,6 +79,14 @@
         </view>
         <view class="solid-food-choice-hint">来自“菜单－食物解锁”列表；在那里新增食材后，这里会自动出现新标签</view>
       </view>
+      <view class="solid-food-choices" wx:if="{{solidFoodPlannedDishes.length}}">
+        <view class="solid-food-choices-title">📅 当日计划菜单（一键填入）</view>
+        <view class="solid-food-choice-list">
+          <view wx:for="{{solidFoodPlannedDishes}}" wx:key="index" class="solid-food-choice {{(item.id ? solidFoodDishId === item.id : solidFoodName === item.name) ? 'active' : ''}}" data-dish-id="{{item.id}}" data-name="{{item.name}}" data-foods="{{item.foods}}" bindtap="selectFrequentSolidFood">
+            {{item.mealLabel}} · {{item.imageEmoji}} {{item.name}}
+          </view>
+        </view>
+      </view>
       <view class="solid-food-choices">
         <view class="solid-food-choices-title">当前月龄常吃</view>
         <view class="solid-food-choice-list">
@@ -104,6 +112,13 @@
         </view>
       </view>
     </block>
+
+    <view class="form-section-divider"></view>
+
+    <view class="form-item">
+      <view class="form-label">备注</view>
+      <input value="{{note}}" maxlength="200" bindinput="bindNoteInput" placeholder="吐奶、换奶、胃口等（选填）" />
+    </view>
   </view>
 
   <photo-uploader initialImages="{{images}}" recordId="{{_id}}" maxCount="{{3}}" bind:change="onImagesChange" />

@@ -217,8 +217,31 @@
   color: #3D8062;
 }
 
+.daily-review-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+
+.daily-review-view {
+  margin: 0;
+  padding: 0 22rpx;
+  height: 54rpx;
+  line-height: 54rpx;
+  border-radius: 12rpx;
+  background: #fff;
+  color: #69508D;
+  border: 1rpx solid #CBB9E6;
+  font-size: 24rpx;
+}
+
+.daily-review-view::after {
+  border: none;
+}
+
 .daily-review-confirm {
-  margin: 16rpx 0 0;
+  margin: 0;
   padding: 0 24rpx;
   height: 54rpx;
   line-height: 54rpx;
@@ -226,6 +249,80 @@
   background: #8062A6;
   color: #fff;
   font-size: 24rpx;
+}
+
+.vaccine-alert-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 18rpx;
+  padding: 20rpx 24rpx;
+  background: #F1F9F4;
+  border: 1rpx solid #BFE3CD;
+}
+
+.vaccine-alert-card.overdue {
+  background: #FFF4F2;
+  border-color: #F4B9B2;
+}
+
+.vaccine-alert-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.vaccine-alert-title {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #2B6B46;
+}
+
+.vaccine-alert-card.overdue .vaccine-alert-title {
+  color: #C4473A;
+}
+
+.vaccine-alert-desc {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #5C7768;
+}
+
+.vaccine-alert-card.overdue .vaccine-alert-desc {
+  color: #9C534A;
+}
+
+.vaccine-alert-arrow {
+  flex-shrink: 0;
+  font-size: 24rpx;
+  color: #76C393;
+  font-weight: 500;
+}
+
+.vaccine-alert-card.overdue .vaccine-alert-arrow {
+  color: #C4473A;
+}
+
+.date-step-btn {
+  width: 48rpx;
+  height: 48rpx;
+  line-height: 46rpx;
+  text-align: center;
+  border-radius: 24rpx;
+  background: #F4F7F5;
+  color: #4D6B59;
+  font-size: 32rpx;
+  font-weight: 500;
+}
+
+.date-step-btn.disabled {
+  opacity: 0.35;
+}
+
+.record-note {
+  color: #6E6A63;
+  word-break: break-all;
 }
 
 .daily-review-confirm::after {

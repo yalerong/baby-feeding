@@ -70,7 +70,11 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
     libraryDishes: [],
     hallLibraryDishes: [],
     unlockNotice: null,
-    trialActionBusy: false
+    trialActionBusy: false,
+    shoppingItems: [],
+    shoppingScope: 'remaining',
+    shoppingDayCount: 0,
+    shoppingCheckedCount: 0
   },
 
   onShow() {
@@ -97,6 +101,7 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
         savedDocId: '', dirty: false, unlockNotice: null, hallContext: null,
         foodTrials: [], trialFoods: [], excludedIngredients: [], unlockedFoods: null,
         libraryDishes: [], hallLibraryDishes: [], hallDishes: [], catalogDishes: [],
+        shoppingItems: [], shoppingScope: 'remaining', shoppingDayCount: 0, shoppingCheckedCount: 0,
         unlockedFoodCount: 0, activeTrialFood: '', foodTrialError: '', trialMode: 'strict'
       })
     }
@@ -260,6 +265,7 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
       this.updatePlanningNotice(plan)
       this.syncSelectedDay(this.getDefaultDayIndex(plan))
       if (this.data.viewMode === 'catalog') this.buildCatalog(plan.ageMonth)
+      if (this.data.viewMode === 'shopping') this.buildShoppingListView(this.data.shoppingScope)
     })
   },
 

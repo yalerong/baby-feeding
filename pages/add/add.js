@@ -27,6 +27,7 @@ Page({
   data: {
     isEdit: false,
     _id: '',
+    today: '',
     date: '',
     time: '',
     breastMilk: '',
@@ -52,9 +53,11 @@ Page({
     solidFoodGrams: '',
     solidFoodFoods: [],
     solidFoodQuickTags: [],
+    solidFoodPlannedDishes: [],
     solidFoodFrequentDishes: [],
     solidFoodReused: false,
     solidFoodGramPresets: [5, 10, 20, 30, 50],
+    note: '',
     images: []
   },
 
@@ -62,18 +65,20 @@ Page({
     this._addActive = true
     this._addGeneration = (this._addGeneration || 0) + 1
     this._addFamilyCode = wx.getStorageSync('familyCode') || ''
+    const today = todayStr()
     if (options.id) {
       const id = decodeURIComponent(options.id)
       wx.setNavigationBarTitle({ title: '编辑记录' })
-      this.setData({ isEdit: true, _id: id })
+      this.setData({ isEdit: true, _id: id, today })
       this.loadRecord(id)
     } else {
       wx.setNavigationBarTitle({ title: '添加记录' })
       this.setData({
-        date: todayStr(),
+        today,
+        date: today,
         time: nowTimeStr()
       })
-      this.loadLatestFeeding(todayStr())
+      this.loadLatestFeeding(today)
     }
   },
 
@@ -81,17 +86,20 @@ Page({
     const returning = this._addActive === false
     this._addActive = true
     const familyCode = wx.getStorageSync('familyCode') || ''
+    const today = todayStr()
+    if (today !== this.data.today) this.setData({ today })
     if (familyCode !== this._addFamilyCode) {
       this._addGeneration = (this._addGeneration || 0) + 1
       this._addFamilyCode = familyCode
       this._recentSolidFoodRecords = []
       this._customDishes = []
       this._libraryDishes = []
+      this._plannedMenuPlan = null
       this._foodTrials = []
       this._solidFoodCandidatesKey = ''
       this._solidFoodTrialsFamily = ''
       this._dayFeedings = []
-      this.setData({ latestFeeding: null, solidFoodFrequentDishes: [], solidFoodQuickTags: [] })
+      this.setData({ latestFeeding: null, solidFoodPlannedDishes: [], solidFoodFrequentDishes: [], solidFoodQuickTags: [] })
     }
     if (returning) {
       if (this.data.isEdit && !this._originalRecord) this.loadRecord(this.data._id)
@@ -140,6 +148,7 @@ Page({
 
   loadSolidFoodOptions(refreshTrials = false) {
     this.setData({
+      solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(this.data.date),
       solidFoodFrequentDishes: this.getFrequentSolidFoodDishes(this.data.date),
       solidFoodQuickTags: this.getSolidFoodQuickTags(this.data.date, this.data.solidFoodFoods)
     })
@@ -208,6 +217,7 @@ Page({
           solidFoodCustomName: r.solidFoodDishId ? '' : (r.solidFoodDishName || ''),
           solidFoodGrams: r.solidFoodGrams > 0 ? String(r.solidFoodGrams) : '',
           solidFoodFoods: Array.isArray(r.solidFoodFoods) ? r.solidFoodFoods : [],
+          note: r.note || '',
           images: Array.isArray(r.images) ? r.images : []
         })
         if (r.solidFood) this.loadSolidFoodOptions()
@@ -218,6 +228,24 @@ Page({
       wx.hideLoading()
       wx.showToast({ title: '加载失败', icon: 'none' })
     })
+  },
+
+  getPlannedSolidFoodDishes(date) {
+    if (!date) return []
+    const loaded = this._plannedMenuPlan && Array.isArray(this._plannedMenuPlan.days) &&
+      this._plannedMenuPlan.days.some(day => day && day.date === date)
+      ? this._plannedMenuPlan : null
+    const plan = loaded || this.getLocalDraftMenuPlan(date)
+    return solidFood.plannedDishesForDate(plan, date, menuData.MEAL_LABELS)
+  },
+
+  getLocalDraftMenuPlan(date) {
+    const familyCode = wx.getStorageSync('familyCode') || ''
+    const birthDate = wx.getStorageSync('babyBirthDate') || ''
+    if (!familyCode || !birthDate) return null
+    const weekStart = menuData.getDefaultPlanningWeekStart({ birthDate, today: date || todayStr() })
+    return wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart)) ||
+      wx.getStorageSync(menuStorage.planKey(familyCode, weekStart)) || null
   },
 
   getFrequentSolidFoodDishes(date) {
@@ -286,19 +314,21 @@ Page({
         if (!res.result || !res.result.success) throw new Error('recent records read failed')
         return res.result.data || []
       }).catch(failed)
-      let menuReq = Promise.resolve([])
+      let menuReq = Promise.resolve({ customDishes: [], plan: null })
       if (birthDate) {
         const weekStart = menuData.getDefaultPlanningWeekStart({ birthDate, today })
         const draft = wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart))
         menuReq = wx.cloud.callFunction({ name: 'weeklyMenu', data: { action: 'get', familyCode, weekStart } })
           .then(res => {
             if (!res.result || !res.result.success) throw new Error('weekly menu read failed')
-            return solidFood.customDishesFromPlan(res.result.data)
-          }).catch(failed)
-          .then(saved => {
+            return res.result.data || null
+          }).catch(() => { complete = false; return null })
+          .then(savedPlan => {
             const merged = solidFood.customDishesFromPlan(draft)
-            saved.forEach(dish => { if (!merged.some(item => item.name === dish.name)) merged.push(dish) })
-            return merged
+            solidFood.customDishesFromPlan(savedPlan).forEach(dish => {
+              if (!merged.some(item => item.name === dish.name)) merged.push(dish)
+            })
+            return { customDishes: merged, plan: draft || savedPlan || null }
           })
       }
       const libraryReq = wx.cloud.callFunction({ name: 'customDish', data: { action: 'list', familyCode } })
@@ -307,14 +337,24 @@ Page({
           return solidFood.libraryDishesFromDocs(res.result.data)
         }).catch(failed)
       return Promise.all([recordsReq, menuReq, libraryReq])
-        .then(([records, customDishes, libraryDishes]) => ({ records, customDishes, libraryDishes, complete }))
-    }).then(({ records, customDishes, libraryDishes, complete }) => {
+        .then(([records, menuResult, libraryDishes]) => ({
+          records,
+          customDishes: menuResult.customDishes,
+          plannedMenuPlan: menuResult.plan,
+          libraryDishes,
+          complete
+        }))
+    }).then(({ records, customDishes, plannedMenuPlan, libraryDishes, complete }) => {
       if (!this.isCurrentAddRead(context)) return
       this._recentSolidFoodRecords = records
       this._customDishes = customDishes
+      this._plannedMenuPlan = plannedMenuPlan
       this._libraryDishes = libraryDishes
       this._solidFoodCandidatesKey = complete ? key : ''
-      this.setData({ solidFoodFrequentDishes: this.getFrequentSolidFoodDishes(this.data.date) })
+      this.setData({
+        solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(this.data.date),
+        solidFoodFrequentDishes: this.getFrequentSolidFoodDishes(this.data.date)
+      })
     })
   },
 
@@ -325,6 +365,7 @@ Page({
       date,
       latestFeeding: null,
       ...(this.data.solidFood ? {
+        solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(date),
         solidFoodFrequentDishes: this.getFrequentSolidFoodDishes(date),
         solidFoodQuickTags: this.getSolidFoodQuickTags(date, this.data.solidFoodFoods)
       } : {})
@@ -358,6 +399,10 @@ Page({
 
   bindStoolChange(e) {
     this.setData({ stool: e.detail.value })
+  },
+
+  bindNoteInput(e) {
+    this.setData({ note: e.detail.value })
   },
 
   onImagesChange(e) {
@@ -536,7 +581,8 @@ Page({
       return
     }
 
-    if (breast === 0 && formula === 0 && waterMl === 0 && !this.data.stool && !solidFoodPayload.solidFood && this.data.images.length === 0) {
+    const note = String(this.data.note || '').trim().slice(0, 200)
+    if (breast === 0 && formula === 0 && waterMl === 0 && !this.data.stool && !solidFoodPayload.solidFood && this.data.images.length === 0 && !note) {
       wx.showToast({ title: '请至少填写一项记录', icon: 'none' })
       return
     }
@@ -552,6 +598,7 @@ Page({
       stoolDesc: this.data.stool ? this.buildStoolDesc() : '',
       ...solidFoodPayload,
       solidFoodFoods: solidFoodPayload.solidFood ? solidFood.normalizeFoods(this.data.solidFoodFoods) : [],
+      note,
       images: this.data.images.slice(0, 3)
     }
     // 没改水量时省略该字段，避免覆盖家人在另一台设备上补录的水量。

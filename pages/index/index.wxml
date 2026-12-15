@@ -36,15 +36,26 @@
     <button class="cry-alert-btn" bindtap="enableCryAlert">开启提醒</button>
   </view>
 
+  <!-- 近期/逾期疫苗轻提醒（仅查看今日且 7 天内有待接种或已逾期时展示） -->
+  <view wx:if="{{currentDate === todayDate && vaccineAlert.visible}}" class="card vaccine-alert-card {{vaccineAlert.isOverdue ? 'overdue' : ''}}" bindtap="goVaccine">
+    <view class="vaccine-alert-copy">
+      <view class="vaccine-alert-title">{{vaccineAlert.title}}</view>
+      <view class="vaccine-alert-desc">{{vaccineAlert.desc}}</view>
+    </view>
+    <text class="vaccine-alert-arrow">去查看 ›</text>
+  </view>
+
   <!-- 日期汇总 -->
   <view class="card summary-card">
     <view class="summary-header">
       <view class="summary-title">{{currentDate === todayDate ? '今日' : currentDate}} 汇总</view>
       <view class="date-actions">
         <view wx:if="{{currentDate !== todayDate}}" class="today-btn" bindtap="goToday">今天</view>
+        <view class="date-step-btn" bindtap="prevDay">‹</view>
         <picker mode="date" value="{{currentDate}}" end="{{todayDate}}" bindchange="bindDateChange">
-          <view class="date-picker">📅 切换日期</view>
+          <view class="date-picker">📅 切换</view>
         </picker>
+        <view class="date-step-btn {{currentDate >= todayDate ? 'disabled' : ''}}" bindtap="nextDay">›</view>
       </view>
     </view>
     <view class="summary-row">
@@ -106,7 +117,10 @@
       发现 {{dailyReview.closePairCount}} 组 1 小时内的记录，请点开下方记录确认是否重复。
     </view>
     <view wx:else class="daily-review-ok">未发现 1 小时内的疑似重复记录。</view>
-    <button class="daily-review-confirm" bindtap="confirmDailyReview">已核对</button>
+    <view class="daily-review-actions">
+      <button class="daily-review-view" bindtap="viewReviewDay">查看昨日记录</button>
+      <button class="daily-review-confirm" bindtap="confirmDailyReview">已核对</button>
+    </view>
   </view>
 
   <view wx:if="{{currentDate === todayDate}}" class="card quick-card">
@@ -139,6 +153,7 @@
           <view class="record-desc water-desc" wx:if="{{item.waterMl > 0}}">饮水 {{item.waterMl}}ml</view>
           <view class="record-desc" wx:if="{{item.stool}}">💩 {{item.stoolDesc || '大便'}}</view>
           <view class="record-desc solid-food-desc" wx:if="{{item.solidFood}}">🍚 {{item.solidFoodDishName || '辅食'}} {{item.solidFoodGrams}}克</view>
+          <view class="record-desc record-note" wx:if="{{item.note}}">📝 {{item.note}}</view>
           <view class="record-photos" wx:if="{{item.images.length > 0}}">
             <image wx:for="{{item.images}}" wx:for-item="url" wx:key="*this" class="record-thumb" src="{{item.imageUrls[index]}}" mode="aspectFill" lazy-load data-id="{{item._id}}" data-url="{{url}}" data-urls="{{item.images}}" binderror="onRecordImageError" bindload="onRecordImageLoad" catchtap="previewRecordImage" />
           </view>

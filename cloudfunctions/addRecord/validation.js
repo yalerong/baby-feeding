@@ -34,4 +34,9 @@ function normalizeImages(images) {
     .slice(0, 3)
 }
 
-module.exports = { normalizeSolidFood, normalizeImages }
+// 通用备注：吐奶、换奶、胃口等，最长 200 字
+function normalizeNote(note) {
+  return String(note == null ? '' : note).trim().slice(0, 200)
+}
+
+module.exports = { normalizeSolidFood, normalizeImages, normalizeNote }

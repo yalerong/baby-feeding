@@ -47,16 +47,39 @@ function fetchRecommendationRecords(familyCode, recommendation) {
   })
 }
 
+async function fetchUpcomingVaccines(familyCode, vaccineAlertUntil) {
+  if (!vaccineAlertUntil) return null
+  try {
+    const res = await db.collection('vaccine_records')
+      .where({ familyCode, status: 'planned', plannedDate: _.lte(vaccineAlertUntil) })
+      .orderBy('plannedDate', 'asc')
+      .limit(20)
+      .get()
+    return (res.data || []).map(item => ({
+      _id: item._id,
+      vaccineName: item.vaccineName,
+      dose: item.dose,
+      plannedDate: item.plannedDate,
+      status: item.status
+    }))
+  } catch (err) {
+    // 疫苗提醒是首页辅助信息，集合未建或查询失败时不阻塞今日记录加载。
+    console.error(err)
+    return null
+  }
+}
+
 exports.main = async event => {
-  const { familyCode, date, reviewDate, supplementName, recommendation } = event
+  const { familyCode, date, reviewDate, supplementName, recommendation, vaccineAlertUntil } = event
   if (!familyCode || !date) return { success: false, error: 'familyCode/date required' }
 
   try {
-    const [day, review, supplementTaken, recommendationRecords] = await Promise.all([
+    const [day, review, supplementTaken, recommendationRecords, upcomingVaccines] = await Promise.all([
       fetchDayRecords(familyCode, date),
       fetchReview(familyCode, reviewDate),
       fetchSupplementTaken(familyCode, date, supplementName),
-      fetchRecommendationRecords(familyCode, recommendation)
+      fetchRecommendationRecords(familyCode, recommendation),
+      fetchUpcomingVaccines(familyCode, vaccineAlertUntil)
     ])
     return {
       success: true,
@@ -64,7 +87,8 @@ exports.main = async event => {
       prevFeeding: day.prevFeeding,
       review,
       supplementTaken,
-      recommendationRecords
+      recommendationRecords,
+      upcomingVaccines
     }
   } catch (err) {
     console.error(err)

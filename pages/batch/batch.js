@@ -6,6 +6,7 @@ const MAX_ROWS = 100
 
 Page({
   data: {
+    today: '',
     date: '',
     rows: [],
     maxRows: MAX_ROWS,
@@ -18,14 +19,17 @@ Page({
   onLoad() {
     this._batchActive = true
     this._batchUnloaded = false
+    const today = todayStr()
     const rows = this.createEmptyRows(4)
-    this.setData({ date: todayStr(), rows })
-    this.loadExistingFeedings(todayStr())
+    this.setData({ today, date: today, rows })
+    this.loadExistingFeedings(today)
   },
 
   onShow() {
     if (this._batchUnloaded) return
     this._batchActive = true
+    const today = todayStr()
+    if (today !== this.data.today) this.setData({ today })
     if (this._batchSaveSucceeded) this.finishSavedBatch()
     else if (this._batchSaveFailed) this.showBatchSaveFailure()
   },
