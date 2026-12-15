@@ -413,6 +413,9 @@ Page({
       wx.hideLoading()
       this.setData({ saving: false })
       wx.showToast({ title: '保存失败，请检查 weekly_menus 集合', icon: 'none' })
+      if (!this.isDishContextCurrent(this._dishContext)) {
+        return this.loadDish()
+      }
     })
   }
 })

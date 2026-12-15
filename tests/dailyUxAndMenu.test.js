@@ -267,6 +267,170 @@ test('menuDish finishes two-step save and clears scoped draft even when hidden m
   }
 })
 
+test('menuDish revalidates after a resumed save fails so retry succeeds without losing edits', async () => {
+  const birthDate = '2026-03-05', weekStart = '2026-09-21'
+  const plan = menuData.generateWeeklyMenu({ birthDate, weekStart, unlockedFoods: ['米粉', '南瓜'] })
+  const key = menuStorage.planKey('A', weekStart)
+  const storage = { familyCode: 'A', babyBirthDate: birthDate, [key]: plan }
+  const calls = [], toasts = []
+  global.wx = {
+    getStorageSync: k => storage[k] || '',
+    setStorageSync: (k, v) => { storage[k] = v },
+    removeStorageSync: k => { delete storage[k] },
+    showToast: v => toasts.push(v), showLoading() {}, hideLoading() {},
+    navigateBack() {},
+    cloud: {
+      callFunction(req) {
+        let resolve, reject
+        const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+        calls.push({ ...req, resolve, reject })
+        return promise
+      }
+    }
+  }
+  let def
+  global.Page = v => { def = v }
+  delete require.cache[require.resolve('../pages/menuDish/menuDish.js')]
+  require('../pages/menuDish/menuDish.js')
+  const page = {
+    ...def, data: JSON.parse(JSON.stringify(def.data)),
+    setData(patch) {
+      Object.keys(patch).forEach(k => {
+        if (k === 'dish.name') this.data.dish.name = patch[k]
+        else this.data[k] = patch[k]
+      })
+    }
+  }
+  page.onLoad({ weekStart, dayIndex: '1', mealType: 'lunch', dishIndex: '0' })
+  calls.shift().resolve({ result: { success: true, data: [] } })
+  calls.shift().resolve({ result: { success: true, data: null } })
+  await flush()
+
+  page.bindNameInput({ detail: { value: '自定义南瓜糊' } })
+  page.saveDish()
+  const lib1 = calls.shift()
+  assert.strictEqual(lib1.name, 'customDish')
+  // 保存期间切后台又切回，此时仍在保存中
+  page.onHide()
+  page.onShow()
+  lib1.resolve({ result: { success: true, _id: 'lib-1' } })
+  await flush()
+  const save1 = calls.shift()
+  assert.strictEqual(save1.name, 'weeklyMenu')
+  save1.reject(new Error('network error'))
+  await flush()
+
+  // 失败后自动重新核对，并保留用户的编辑
+  assert.strictEqual(page.data.dish.name, '自定义南瓜糊')
+  assert.ok(toasts.some(t => t.title.includes('保存失败')))
+  const reTrial = calls.shift()
+  const reMenu = calls.shift()
+  assert.strictEqual(reTrial.name, 'foodTrial')
+  assert.strictEqual(reMenu.name, 'weeklyMenu')
+  reTrial.resolve({ result: { success: true, data: [] } })
+  reMenu.resolve({ result: { success: true, data: null } })
+  await flush()
+  assert.strictEqual(page.data.canSave, true)
+
+  // 再次点击保存必须正常发出请求
+  page.saveDish()
+  const lib2 = calls.shift()
+  assert.ok(lib2 && lib2.name === 'customDish', 'retry save must proceed after revalidation')
+})
+
+test('menu refreshes open shopping list when applyLoadedWeek updates currentPlan', () => {
+  const storage = new Map([['familyCode', 'FAM'], ['babyBirthDate', '2026-02-24']])
+  global.wx = {
+    getStorageSync: k => storage.get(k) || '',
+    setStorageSync: (k, v) => storage.set(k, v),
+    removeStorageSync: k => storage.delete(k),
+    showToast() {}, showLoading() {}, hideLoading() {},
+    cloud: { callFunction: () => Promise.resolve({ result: { success: true, data: null } }), database: () => ({}) }
+  }
+  let def
+  global.Page = v => { def = v }
+  delete require.cache[require.resolve('../pages/menu/menu.js')]
+  require('../pages/menu/menu.js')
+  const page = {
+    ...def,
+    data: {
+      ...JSON.parse(JSON.stringify(def.data)),
+      birthDate: '2026-02-24',
+      weekStart: '2026-12-14',
+      today: '2026-12-15'
+    },
+    setData(patch, cb) { Object.assign(this.data, patch); if (cb) cb() }
+  }
+  page._menuActive = true
+  page._menuGeneration = 1
+  page._weekRequestVersion = 1
+  const initialPlan = {
+    status: 'ready', ageMonth: 9, weekStart: '2026-12-14',
+    days: [{ date: '2026-12-15', meals: { lunch: [{ name: '南瓜泥', ingredients: ['南瓜'], foodGroups: [] }] } }]
+  }
+  page.data.currentPlan = initialPlan
+  page.openShoppingList()
+  assert.deepStrictEqual(page.data.shoppingItems.map(i => i.name), ['南瓜'])
+
+  const updatedPlan = {
+    status: 'ready', ageMonth: 9, weekStart: '2026-12-14',
+    days: [{ date: '2026-12-15', meals: { lunch: [{ name: '牛肉胡萝卜泥', ingredients: ['牛肉', '胡萝卜'], foodGroups: [] }] } }]
+  }
+  page.applyLoadedWeek(updatedPlan, null, null)
+  assert.deepStrictEqual(page.data.shoppingItems.map(i => i.name).sort(), ['牛肉', '胡萝卜'].sort())
+})
+
+test('home refreshes vaccine alert when reopened on a historical date and returning to today', async () => {
+  const today = dateUtil.todayStr()
+  const yesterday = dateUtil.addDays(today, -1)
+  const calls = []
+  const storage = new Map([['familyCode', 'FAM'], ['babyBirthDate', '2026-02-24']])
+  global.wx = {
+    getStorageSync: k => storage.get(k) || '',
+    setStorageSync: (k, v) => storage.set(k, v),
+    removeStorageSync: k => storage.delete(k),
+    setStorage({ key, data, success }) { storage.set(key, data); if (success) success() },
+    removeStorage({ key, success }) { storage.delete(key); if (success) success() },
+    showToast() {}, showLoading() {}, hideLoading() {},
+    cloud: {
+      callFunction(req) {
+        calls.push(req)
+        if (req.name === 'homeSummary') {
+          return Promise.resolve({
+            result: {
+              success: true, records: [], prevFeeding: null,
+              review: { confirmed: true }, supplementTaken: false,
+              upcomingVaccines: [{ _id: 'v2', vaccineName: '麻腮风疫苗', dose: 1, plannedDate: today, status: 'planned' }]
+            }
+          })
+        }
+        return Promise.resolve({ result: { success: true, data: [] } })
+      },
+      database() { return { collection() { return { where() { return this }, orderBy() { return this }, watch() { return { close() {} } } } } } }
+    }
+  }
+  delete require.cache[require.resolve('../utils/pageSnapshot.js')]
+  delete require.cache[require.resolve('../pages/index/index.js')]
+  let def
+  global.Page = v => { def = v }
+  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  require('../pages/index/index.js')
+  const page = {
+    ...def,
+    data: { ...JSON.parse(JSON.stringify(def.data)), todayDate: today, currentDate: yesterday },
+    setData(p, cb) { Object.assign(this.data, p); if (cb) cb() }
+  }
+  page.onShow()
+  await flush()
+  const summaryCall = calls.find(c => c.name === 'homeSummary')
+  assert.ok(summaryCall && summaryCall.data.vaccineAlertUntil, 'historical-date onShow must still fetch vaccine alerts for today')
+  assert.strictEqual(page.data.vaccineAlert.visible, true)
+  page.goToday()
+  assert.strictEqual(page.data.currentDate, today)
+  assert.strictEqual(page.data.vaccineAlert.visible, true)
+  page.onHide()
+})
+
 ;(async () => {
   let failed = 0
   for (const entry of tests) {

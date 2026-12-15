@@ -265,6 +265,7 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
       this.updatePlanningNotice(plan)
       this.syncSelectedDay(this.getDefaultDayIndex(plan))
       if (this.data.viewMode === 'catalog') this.buildCatalog(plan.ageMonth)
+      if (this.data.viewMode === 'shopping') this.buildShoppingListView(this.data.shoppingScope)
     })
   },
 

@@ -195,7 +195,7 @@ Page({
     const reminder = dateUtil.supplementReminder(wx.getStorageSync('babyBirthDate') || '', today)
     const supplementName = (date === today && reminder.name) ? reminder.name : ''
     const reviewDate = feedingAudit.getPreviousDayReviewDate(today) || ''
-    const vaccineAlertUntil = date === today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
+    const vaccineAlertUntil = today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
 
     const cacheKey = feedingReminderCache.getKey(familyCode, today)
     const cachedRecommendation = wx.getStorageSync(cacheKey)
