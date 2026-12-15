@@ -180,6 +180,7 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
   assert.ok(text.includes('体重：9.2 kg'))
   assert.ok(text.includes('头围：45.4 cm'))
   assert.ok(text.includes('奶量：日均 675ml'))
+  assert.ok(text.includes('近 7 天窗口内有记录 2 天，共 3 次（记录日均 1.5 次）'), 'sparse 7d window must distinguish recorded days from 7-day period')
   assert.ok(text.includes('疑似过敏（1 种）：鸡蛋[2026-10-01]：下巴泛红'))
   assert.ok(text.includes('待接种（已逾期或 30 天内）：流感疫苗第2剂(2026-12-20)'))
   assert.ok(text.includes('当前参考（9 个月清单）'))
@@ -214,7 +215,7 @@ test('growth page copyCheckupSummary degrades cleanly when optional cloud functi
   }
   page._growthVisible = true
   page._growthRecords = [{ _id: 'g1', date: '2026-12-10', weight: 9.2, head: 45.4 }]
-  page._growthContext = { familyCode: 'FAM', birthDate: '2026-02-24', key: 'k' }
+  page._growthContext = { familyCode: 'FAM', birthDate: '2026-02-24', key: 'k', synced: true }
 
   await page.copyCheckupSummary()
   await flush()
@@ -223,6 +224,53 @@ test('growth page copyCheckupSummary degrades cleanly when optional cloud functi
   assert.ok(clipboards[0].includes('头围：45.4 cm'))
   assert.ok(clipboards[0].includes('发热用药'))
   assert.ok(toasts.some(t => t.title === '已复制儿保综合摘要'))
+})
+
+test('copyCheckupSummary fetches growth records when current context has not yet synced', async () => {
+  const clipboards = []
+  let dbFetched = 0
+  global.wx = {
+    getStorageSync: k => k === 'babyBirthDate' ? '2026-02-24' : 'FAM-NEW',
+    showLoading() {}, hideLoading() {}, showToast() {},
+    setClipboardData: opts => { clipboards.push(opts.data); if (opts.success) opts.success() },
+    cloud: {
+      database() {
+        return {
+          collection() {
+            return {
+              where() { return this }, orderBy() { return this }, skip() { return this }, limit() { return this },
+              get() {
+                dbFetched += 1
+                return Promise.resolve({ data: [{ _id: 'new1', date: '2026-12-12', weight: 9.5, height: 74, head: 45.8 }] })
+              }
+            }
+          }
+        }
+      },
+      callFunction(req) {
+        if (req.name === 'getStats') return Promise.resolve({ result: { success: true, dailyStats: [] } })
+        return Promise.resolve({ result: { success: true, data: [] } })
+      }
+    }
+  }
+  delete require.cache[require.resolve('../pages/growth/growth.js')]
+  let def
+  global.Page = v => { def = v }
+  require('../pages/growth/growth.js')
+  const page = {
+    ...def,
+    data: { ...JSON.parse(JSON.stringify(def.data)), babyBirthDate: '2026-02-24' },
+    setData(p, cb) { Object.assign(this.data, p); if (cb) cb() }
+  }
+  page._growthVisible = true
+  // 切换家庭后 renderRecords([]) 留下了空占位数组，但 synced 仍为 false
+  page._growthRecords = []
+  page._growthContext = { familyCode: 'FAM-NEW', birthDate: '2026-02-24', key: 'k2', synced: false }
+
+  await page.copyCheckupSummary()
+  await flush()
+  assert.strictEqual(dbFetched, 1, 'unsynced placeholder must fetch real current-family growth records')
+  assert.ok(clipboards[0].includes('体重：9.5 kg') && clipboards[0].includes('头围：45.8 cm'))
 })
 
 ;(async () => {

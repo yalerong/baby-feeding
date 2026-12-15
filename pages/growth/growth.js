@@ -104,6 +104,7 @@ Page({
     return pageSnapshot.fetch('growth', key, () => fetchGrowthRecords(context.familyCode))
       .then(records => {
         if (!this.isGrowthContextCurrent(context) || context.watchVersion !== version) return
+        context.synced = true
         pageSnapshot.write('growth', context.key, records)
         this.renderRecords(records)
       })
@@ -512,7 +513,7 @@ Page({
         return { ok: false, label }
       })
 
-    const growthPromise = Array.isArray(this._growthRecords)
+    const growthPromise = (context.synced && Array.isArray(this._growthRecords))
       ? Promise.resolve({ ok: true, value: this._growthRecords })
       : fetchGrowthRecords(familyCode)
         .then(rows => ({ ok: true, value: rows }))

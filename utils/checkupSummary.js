@@ -85,7 +85,10 @@ function buildPediatricCheckupSummary({
     if (solidDays.length > 0) {
       lines.push(`- 辅食：日均 ${Math.round(totalSolidGrams / solidDays.length)}g（有辅食 ${solidDays.length} 天）`)
     }
-    lines.push(`- 大便：近 ${dailyStats.length} 天共 ${totalStool} 次（日均 ${(totalStool / dailyStats.length).toFixed(1)} 次）`)
+    const stoolDetail = dailyStats.length === 7
+      ? `近 7 天共 ${totalStool} 次（日均 ${(totalStool / 7).toFixed(1)} 次）`
+      : `近 7 天窗口内有记录 ${dailyStats.length} 天，共 ${totalStool} 次（记录日均 ${(totalStool / dailyStats.length).toFixed(1)} 次）`
+    lines.push(`- 大便：${stoolDetail}`)
   }
 
   // 三、辅食解锁与疑似过敏
