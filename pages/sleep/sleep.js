@@ -29,6 +29,7 @@ Page({
     summary: emptySummary(),
     showForm: false,
     editingId: '',
+    editingInstanceId: '',
     editingOngoing: false,
     finishOngoing: false,
     formStartDate: '',
@@ -57,6 +58,7 @@ Page({
         summary: emptySummary(),
         showForm: false,
         editingId: '',
+        editingInstanceId: '',
         editingOngoing: false,
         finishOngoing: false,
         timerNote: ''
@@ -243,6 +245,7 @@ Page({
         action: 'stop',
         familyCode,
         _id: ongoing._id,
+        instanceId: ongoing.instanceId || '',
         data: { endDate, endTime }
       }
     }).then(res => {
@@ -281,7 +284,7 @@ Page({
         this.setData({ saving: true })
         wx.cloud.callFunction({
           name: 'sleepRecord',
-          data: { action: 'remove', familyCode, _id: ongoing._id }
+          data: { action: 'remove', familyCode, _id: ongoing._id, instanceId: ongoing.instanceId || '' }
         }).then(res => {
           if (this._savingOp === op) this._savingOp = null
           if (!res.result || !res.result.success) {
@@ -363,6 +366,7 @@ Page({
     this.setData({
       showForm: true,
       editingId: '',
+      editingInstanceId: '',
       editingOngoing: false,
       finishOngoing: false,
       formStartDate: startDate,
@@ -381,6 +385,7 @@ Page({
     this.setData({
       showForm: true,
       editingId: ongoing._id,
+      editingInstanceId: ongoing.instanceId || '',
       editingOngoing: true,
       finishOngoing: false,
       formStartDate: ongoing.startDate,
@@ -399,6 +404,7 @@ Page({
     this.setData({
       showForm: true,
       editingId: ongoing._id,
+      editingInstanceId: ongoing.instanceId || '',
       editingOngoing: true,
       finishOngoing: true,
       formStartDate: ongoing.startDate,
@@ -431,6 +437,7 @@ Page({
     this.setData({
       showForm: true,
       editingId: target._id,
+      editingInstanceId: target.instanceId || '',
       editingOngoing: !!target.ongoing,
       finishOngoing: false,
       formStartDate: target.startDate,
@@ -446,7 +453,7 @@ Page({
   },
 
   closeForm() {
-    this.setData({ showForm: false, editingId: '', editingOngoing: false, finishOngoing: false })
+    this.setData({ showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
   },
 
   bindFormStartDate(e) {
@@ -485,6 +492,7 @@ Page({
     }
     const familyCode = this.data.familyCode
     const editingId = this.data.editingId
+    const editingInstanceId = this.data.editingInstanceId
     const data = {
       startDate: this.data.formStartDate,
       startTime: this.data.formStartTime,
@@ -501,7 +509,7 @@ Page({
     return wx.cloud.callFunction({
       name: 'sleepRecord',
       data: editingId
-        ? { action: 'update', familyCode, _id: editingId, data }
+        ? { action: 'update', familyCode, _id: editingId, ...(editingInstanceId ? { instanceId: editingInstanceId } : {}), data }
         : { action: 'add', familyCode, data }
     }).then(res => {
       if (this._savingOp === op) this._savingOp = null
@@ -509,7 +517,7 @@ Page({
         throw new Error((res.result && res.result.error) || '保存失败')
       }
       if (!this.canRenderMutation(familyCode)) return
-      this.setData({ saving: false, showForm: false, editingId: '', editingOngoing: false, finishOngoing: false })
+      this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
       wx.showToast({ title: editingId ? '已更新' : '已补录', icon: 'success' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {
@@ -524,6 +532,7 @@ Page({
   deleteManualRecord() {
     if (this._savingOp || !this.data.editingId) return
     const targetId = this.data.editingId
+    const targetInstanceId = this.data.editingInstanceId
     const familyCode = this.data.familyCode
     const generation = this._generation
     wx.showModal({
@@ -538,14 +547,14 @@ Page({
         this.setData({ saving: true })
         wx.cloud.callFunction({
           name: 'sleepRecord',
-          data: { action: 'remove', familyCode, _id: targetId }
+          data: { action: 'remove', familyCode, _id: targetId, ...(targetInstanceId ? { instanceId: targetInstanceId } : {}) }
         }).then(res => {
           if (this._savingOp === op) this._savingOp = null
           if (!res.result || !res.result.success) {
             throw new Error((res.result && res.result.error) || '删除失败')
           }
           if (!this.canRenderMutation(familyCode)) return
-          this.setData({ saving: false, showForm: false, editingId: '', editingOngoing: false })
+          this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
           wx.showToast({ title: '已删除', icon: 'success' })
           return this.fetchRecords(this.data.selectedDate, familyCode)
         }).catch(err => {

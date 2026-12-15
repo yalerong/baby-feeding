@@ -124,7 +124,7 @@ async function listRecords(familyCode, startDate, endDateExclusive) {
   }
 }
 
-async function completeOngoingAtomic({ _id, familyCode, startDate, startTime, endDate, endTime, note, openid }) {
+async function completeOngoingAtomic({ _id, familyCode, instanceId, startDate, startTime, endDate, endTime, note, openid }) {
   const activeId = ongoingDocId(familyCode)
   let outcome = null
   await db.runTransaction(async transaction => {
@@ -145,6 +145,10 @@ async function completeOngoingAtomic({ _id, familyCode, startDate, startTime, en
     }
     if (!current.ongoing) {
       outcome = { success: false, error: '该睡眠记录已结束' }
+      return
+    }
+    if (current.instanceId && current.instanceId !== instanceId) {
+      outcome = { success: false, error: '该睡眠计时已变化，请刷新后重试' }
       return
     }
     const finalStartDate = startDate || current.startDate
@@ -197,8 +201,44 @@ async function completeOngoingAtomic({ _id, familyCode, startDate, startTime, en
   return outcome || { success: false, error: 'record not found' }
 }
 
+async function mutateOngoingAtomic({ _id, familyCode, instanceId, mode, updateData }) {
+  let outcome = null
+  await db.runTransaction(async transaction => {
+    let current = null
+    try {
+      const res = await transaction.collection(COLLECTION).doc(_id).get()
+      current = res && res.data
+    } catch (err) {
+      if (isDocMissing(err) || isCollectionMissing(err)) {
+        outcome = { success: false, error: 'record not found' }
+        return
+      }
+      throw err
+    }
+    if (!current || current.familyCode !== familyCode) {
+      outcome = { success: false, error: 'record not found' }
+      return
+    }
+    if (current.instanceId && current.instanceId !== instanceId) {
+      outcome = { success: false, error: '该睡眠计时已变化，请刷新后重试' }
+      return
+    }
+    if (mode === 'remove') {
+      await transaction.collection(COLLECTION).doc(_id).remove()
+    } else {
+      if (!current.ongoing) {
+        outcome = { success: false, error: '该睡眠记录已结束' }
+        return
+      }
+      await transaction.collection(COLLECTION).doc(_id).update({ data: updateData })
+    }
+    outcome = { success: true }
+  })
+  return outcome || { success: false, error: 'record not found' }
+}
+
 exports.main = async event => {
-  const { action, familyCode, _id, data, startDate, endDateExclusive } = event || {}
+  const { action, familyCode, _id, instanceId, data, startDate, endDateExclusive } = event || {}
   const { OPENID } = cloud.getWXContext()
 
   if (!familyCode || typeof familyCode !== 'string' || !familyCode.trim()) {
@@ -219,8 +259,10 @@ exports.main = async event => {
         return { success: false, error: '请选择有效的入睡日期与时间' }
       }
       const activeId = ongoingDocId(cleanFamily)
+      const newInstanceId = crypto.randomBytes(12).toString('hex')
       const payload = {
         _id: activeId,
+        instanceId: newInstanceId,
         familyCode: cleanFamily,
         startDate: data.startDate,
         startTime: data.startTime,
@@ -234,7 +276,7 @@ exports.main = async event => {
       }
       try {
         const res = await addWithCollectionInit(payload)
-        return { success: true, _id: res._id || activeId }
+        return { success: true, _id: res._id || activeId, instanceId: newInstanceId }
       } catch (err) {
         const existingRes = await db.collection(COLLECTION)
           .where({ _id: activeId, familyCode: cleanFamily })
@@ -257,6 +299,7 @@ exports.main = async event => {
       return await completeOngoingAtomic({
         _id,
         familyCode: cleanFamily,
+        instanceId,
         endDate: data.endDate,
         endTime: data.endTime,
         note: data.note,
@@ -303,6 +346,7 @@ exports.main = async event => {
         return await completeOngoingAtomic({
           _id,
           familyCode: cleanFamily,
+          instanceId,
           startDate: data.startDate,
           startTime: data.startTime,
           endDate: data.endDate,
@@ -317,6 +361,15 @@ exports.main = async event => {
         note: normalizeNote(data.note),
         updateBy: OPENID || '',
         updateTime: db.serverDate()
+      }
+      if (owned.record.ongoing) {
+        return await mutateOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          instanceId,
+          mode: 'update',
+          updateData: updatePayload
+        })
       }
       if (wantsCompleted) {
         if (!isValidDate(data.endDate) || !isValidTime(data.endTime)) {
@@ -336,6 +389,14 @@ exports.main = async event => {
 
     if (action === 'remove') {
       if (!_id) return { success: false, error: '_id required' }
+      if (_id === ongoingDocId(cleanFamily) || instanceId) {
+        return await mutateOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          instanceId,
+          mode: 'remove'
+        })
+      }
       const owned = await getOwnedRecord(_id, cleanFamily)
       if (owned.error) return { success: false, error: owned.error }
       await db.collection(COLLECTION).doc(_id).remove()

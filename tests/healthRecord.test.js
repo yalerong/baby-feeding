@@ -209,18 +209,28 @@ test('homeSummary optionally fetches recentHealthRecords and degrades cleanly on
     const queried = []
     const command = {}
     for (const op of ['lt', 'lte', 'gte', 'gt']) command[op] = value => ({ op, value, and(other) { return { op: 'and', values: [this, other] } } })
+    const allHealth = Array.from({ length: 105 }, (_, i) => ({
+      _id: `h${i + 1}`,
+      date: '2026-12-15',
+      time: `${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}`,
+      temperature: i === 0 ? 39.0 : 36.8,
+      medicineName: i === 0 ? '布洛芬' : '',
+      dosage: i === 0 ? '2.5ml' : ''
+    }))
     const db = {
       command,
       collection(name) {
+        let skipN = 0
+        let limitN = 100
         return {
           where(cond) { queried.push({ name, cond }); return this },
           orderBy() { return this },
-          skip() { return this },
-          limit() { return this },
+          skip(n) { skipN = n; return this },
+          limit(n) { limitN = n; return this },
           get() {
             if (name === 'health_records') {
               if (failHealth) return Promise.reject(new Error('collection not exist'))
-              return Promise.resolve({ data: [{ _id: 'h1', date: '2026-12-15', time: '11:00', temperature: 38.5, medicineName: '布洛芬', dosage: '2.5ml' }] })
+              return Promise.resolve({ data: allHealth.slice(skipN, skipN + limitN) })
             }
             return Promise.resolve({ data: [] })
           }
@@ -232,7 +242,7 @@ test('homeSummary optionally fetches recentHealthRecords and degrades cleanly on
     assert.strictEqual(res.success, true)
     assert.ok(queried.some(q => q.name === 'health_records'))
     if (failHealth) assert.strictEqual(res.recentHealthRecords, null)
-    else assert.strictEqual(res.recentHealthRecords.length, 1)
+    else assert.strictEqual(res.recentHealthRecords.length, 105, 'homeSummary must paginate full 24h health window')
   }
 })
 

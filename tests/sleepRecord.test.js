@@ -183,14 +183,14 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
 
   // 跨家庭 stop 拒绝
   const foreignStop = await fn.main({
-    action: 'stop', familyCode: 'FAM-B', _id: started._id,
+    action: 'stop', familyCode: 'FAM-B', _id: started._id, instanceId: started.instanceId,
     data: { endDate: '2026-12-15', endTime: '06:30' }
   })
   assert.strictEqual(foreignStop.success, false)
 
   // 正常跨夜结束（原子转为独立已完成文档并释放进行中锁，之后可再次 start）
   const stopped = await fn.main({
-    action: 'stop', familyCode: 'FAM-A', _id: started._id,
+    action: 'stop', familyCode: 'FAM-A', _id: started._id, instanceId: started.instanceId,
     data: { endDate: '2026-12-15', endTime: '06:30' }
   })
   assert.strictEqual(stopped.success, true)
@@ -202,19 +202,32 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
 
   // 再次 stop 原 ongoing id 拒绝
   const secondStop = await fn.main({
-    action: 'stop', familyCode: 'FAM-A', _id: started._id,
+    action: 'stop', familyCode: 'FAM-A', _id: started._id, instanceId: started.instanceId,
     data: { endDate: '2026-12-15', endTime: '07:00' }
   })
   assert.strictEqual(secondStop.success, false)
 
-  // 忘记停表超过 24 小时后，可通过 update 补填历史醒来时间完成并释放锁
+  // 忘记停表超过 24 小时后，可通过 update 补填历史醒来时间完成并释放锁；且旧手机的过期 instanceId 不能操作新计时
   const forgotten = await fn.main({
     action: 'start', familyCode: 'FAM-A',
     data: { startDate: '2026-12-13', startTime: '13:00', note: '午睡忘停表' }
   })
   assert.strictEqual(forgotten.success, true)
+  assert.notStrictEqual(forgotten.instanceId, started.instanceId)
+
+  const staleStop = await fn.main({
+    action: 'stop', familyCode: 'FAM-A', _id: started._id, instanceId: started.instanceId,
+    data: { endDate: '2026-12-13', endTime: '13:15' }
+  })
+  assert.strictEqual(staleStop.success, false, 'stale instanceId must not stop a newer ongoing sleep')
+  const staleRemove = await fn.main({
+    action: 'remove', familyCode: 'FAM-A', _id: started._id, instanceId: started.instanceId
+  })
+  assert.strictEqual(staleRemove.success, false, 'stale instanceId must not delete a newer ongoing sleep')
+  assert.strictEqual(docs.filter(d => d.ongoing).length, 1)
+
   const repaired = await fn.main({
-    action: 'update', familyCode: 'FAM-A', _id: forgotten._id,
+    action: 'update', familyCode: 'FAM-A', _id: forgotten._id, instanceId: forgotten.instanceId,
     data: { startDate: '2026-12-13', startTime: '13:00', endDate: '2026-12-13', endTime: '14:30', note: '已补填醒来时间' }
   })
   assert.strictEqual(repaired.success, true)
@@ -298,7 +311,7 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
     result: {
       success: true,
       data: [
-        { _id: 's1', startDate: dateUtil.addDays(today, -2), startTime: '13:00', ongoing: true },
+        { _id: 's1', instanceId: 'inst-1', startDate: dateUtil.addDays(today, -2), startTime: '13:00', ongoing: true },
         { _id: 'n1', startDate: today, startTime: '09:00', endDate: today, endTime: '10:00', durationMinutes: 60, ongoing: false }
       ]
     }
@@ -307,7 +320,7 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   assert.ok(page.data.ongoingSleep && page.data.ongoingSleep._id === 's1')
   assert.strictEqual(page.data.summary.totalMinutes, 60)
 
-  // 忘记停表的进行中计时支持补填醒来时间并提交 endDate/endTime
+  // 忘记停表的进行中计时支持补填醒来时间并提交 endDate/endTime 与 instanceId
   page.editOngoingFinish()
   assert.strictEqual(page.data.showForm, true)
   assert.strictEqual(page.data.editingOngoing, true)
@@ -316,6 +329,7 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   page.saveManualRecord()
   const finishCall = calls.shift()
   assert.strictEqual(finishCall.data.action, 'update')
+  assert.strictEqual(finishCall.data.instanceId, 'inst-1')
   assert.ok(finishCall.data.data.endDate && finishCall.data.data.endTime, 'finishOngoing must send wake date/time')
   finishCall.resolve({ result: { success: true, durationMinutes: 60 } })
   await flush()

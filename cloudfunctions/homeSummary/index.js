@@ -72,13 +72,11 @@ async function fetchUpcomingVaccines(familyCode, vaccineAlertUntil) {
 async function fetchRecentHealth(familyCode, recentHealthSince) {
   if (!recentHealthSince) return null
   try {
-    const res = await db.collection('health_records')
-      .where({ familyCode, date: _.gte(recentHealthSince) })
-      .orderBy('date', 'desc')
-      .orderBy('time', 'desc')
-      .limit(30)
-      .get()
-    return (res.data || []).map(item => ({
+    const records = await fetchAllRecords(db.collection('health_records'), {
+      familyCode,
+      date: _.gte(recentHealthSince)
+    })
+    return records.map(item => ({
       _id: item._id,
       date: item.date,
       time: item.time,
