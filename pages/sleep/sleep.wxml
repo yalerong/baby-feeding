@@ -8,7 +8,8 @@
       <button class="btn-primary wake-btn" disabled="{{saving}}" bindtap="stopSleep">☀️ 已醒来（结束记录）</button>
       <view class="timer-sub-actions">
         <text class="timer-link" bindtap="editOngoingStart">修改入睡时间</text>
-        <text class="timer-link danger" bindtap="cancelOngoingSleep">取消本次计时</text>
+        <text class="timer-link" bindtap="editOngoingFinish">补填醒来时间</text>
+        <text class="timer-link danger" bindtap="cancelOngoingSleep">取消计时</text>
       </view>
     </block>
     <block wx:else>
@@ -22,8 +23,13 @@
   <!-- 补录 / 编辑表单 -->
   <view class="card form-card" wx:if="{{showForm}}">
     <view class="form-head">
-      <text class="form-title">{{editingId ? (editingOngoing ? '✎ 修改入睡时间' : '✎ 编辑睡眠记录') : '📝 补录历史睡眠'}}</text>
+      <text class="form-title">{{editingId ? (editingOngoing ? (finishOngoing ? '✎ 补填醒来时间并结束' : '✎ 修改入睡时间') : '✎ 编辑睡眠记录') : '📝 补录历史睡眠'}}</text>
       <text class="form-cancel" bindtap="closeForm">关闭</text>
+    </view>
+
+    <view class="ongoing-mode-row" wx:if="{{editingOngoing}}">
+      <view class="ongoing-mode-pill {{!finishOngoing ? 'active' : ''}}" data-mode="keep" bindtap="setOngoingEditMode">保持计时中</view>
+      <view class="ongoing-mode-pill {{finishOngoing ? 'active' : ''}}" data-mode="finish" bindtap="setOngoingEditMode">补填醒来并结束</view>
     </view>
 
     <view class="form-row">
@@ -38,7 +44,7 @@
       </view>
     </view>
 
-    <view class="form-row" wx:if="{{!editingOngoing}}">
+    <view class="form-row" wx:if="{{!editingOngoing || finishOngoing}}">
       <text class="form-label">醒来</text>
       <view class="form-pickers">
         <picker mode="date" value="{{formEndDate}}" end="{{today}}" bindchange="bindFormEndDate">

@@ -23,7 +23,8 @@ function loadCloudFunction(relPath, db, openid = 'user-1') {
     exports: mod.exports,
     console: { error() {} },
     require(id) {
-      return id === 'wx-server-sdk' ? cloud : require(path.resolve(path.dirname(filename), id))
+      if (id === 'wx-server-sdk') return cloud
+      return id.startsWith('.') ? require(path.resolve(path.dirname(filename), id)) : require(id)
     }
   }, { filename })
   return mod.exports
@@ -48,6 +49,64 @@ function createFakeSleepDb({ missingInitially = false, seed = [] } = {}) {
       return doc[k] === v
     })
   }
+  const makeCollection = store => () => {
+    let whereCond = {}
+    let skipN = 0
+    let limitN = 200
+    return {
+      where(c) { whereCond = c; return this },
+      orderBy() { return this },
+      skip(n) { skipN = n; return this },
+      limit(n) { limitN = n; return this },
+      async get() {
+        if (!exists) {
+          const err = new Error('collection not exist')
+          err.errCode = -502005
+          throw err
+        }
+        const matched = store.filter(d => matchCond(d, whereCond))
+          .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '') || (b.startTime || '').localeCompare(a.startTime || ''))
+        return { data: matched.slice(skipN, skipN + limitN).map(d => ({ ...d })) }
+      },
+      async add({ data }) {
+        if (!exists) {
+          const err = new Error('collection not exist')
+          err.errCode = -502005
+          throw err
+        }
+        const _id = data._id || `s_${nextId++}`
+        if (store.some(d => d._id === _id)) {
+          const err = new Error(`duplicate _id: ${_id}`)
+          err.errCode = -502001
+          throw err
+        }
+        store.push({ ...data, _id })
+        return { _id }
+      },
+      doc(_id) {
+        return {
+          async get() {
+            const target = store.find(d => d._id === _id)
+            if (!target) {
+              const err = new Error('document does not exist')
+              err.errCode = -502002
+              throw err
+            }
+            return { data: { ...target } }
+          },
+          async update({ data }) {
+            const target = store.find(d => d._id === _id)
+            if (!target) throw new Error('not found')
+            Object.assign(target, data)
+          },
+          async remove() {
+            const idx = store.findIndex(d => d._id === _id)
+            if (idx >= 0) store.splice(idx, 1)
+          }
+        }
+      }
+    }
+  }
   const db = {
     command,
     serverDate: () => 'SERVER_DATE',
@@ -55,49 +114,10 @@ function createFakeSleepDb({ missingInitially = false, seed = [] } = {}) {
       createdCollections.push(name)
       exists = true
     },
-    collection() {
-      let whereCond = {}
-      let skipN = 0
-      let limitN = 200
-      return {
-        where(c) { whereCond = c; return this },
-        orderBy() { return this },
-        skip(n) { skipN = n; return this },
-        limit(n) { limitN = n; return this },
-        async get() {
-          if (!exists) {
-            const err = new Error('collection not exist')
-            err.errCode = -502005
-            throw err
-          }
-          const matched = docs.filter(d => matchCond(d, whereCond))
-            .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '') || (b.startTime || '').localeCompare(a.startTime || ''))
-          return { data: matched.slice(skipN, skipN + limitN).map(d => ({ ...d })) }
-        },
-        async add({ data }) {
-          if (!exists) {
-            const err = new Error('collection not exist')
-            err.errCode = -502005
-            throw err
-          }
-          const _id = `s_${nextId++}`
-          docs.push({ _id, ...data })
-          return { _id }
-        },
-        doc(_id) {
-          return {
-            async update({ data }) {
-              const target = docs.find(d => d._id === _id)
-              if (!target) throw new Error('not found')
-              Object.assign(target, data)
-            },
-            async remove() {
-              const idx = docs.findIndex(d => d._id === _id)
-              if (idx >= 0) docs.splice(idx, 1)
-            }
-          }
-        }
-      }
+    collection: makeCollection(docs),
+    async runTransaction(fn) {
+      const tx = { collection: makeCollection(docs) }
+      return await fn(tx)
     }
   }
   return { db, docs, createdCollections }
@@ -140,20 +160,17 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
   assert.strictEqual(empty.data.length, 0)
   assert.strictEqual(createdCollections.length, 0)
 
-  // 开始昨晚入睡
-  const started = await fn.main({
-    action: 'start', familyCode: 'FAM-A',
-    data: { startDate: '2026-12-14', startTime: '21:30', note: '自主入睡' }
-  })
+  // 并发两次 start 只能成功一次（原子固定 _id 防并发重复）
+  const [sA, sB] = await Promise.all([
+    fn.main({ action: 'start', familyCode: 'FAM-A', data: { startDate: '2026-12-14', startTime: '21:30', note: '自主入睡' } }),
+    fn.main({ action: 'start', familyCode: 'FAM-A', data: { startDate: '2026-12-14', startTime: '21:31', note: '重复点击' } })
+  ])
+  const started = sA.success ? sA : sB
+  const rejected = sA.success ? sB : sA
   assert.strictEqual(started.success, true)
-  assert.deepStrictEqual(createdCollections, ['sleep_records'])
-
-  // 禁止同时开启第二个进行中睡眠
-  const dupStart = await fn.main({
-    action: 'start', familyCode: 'FAM-A',
-    data: { startDate: '2026-12-14', startTime: '22:00' }
-  })
-  assert.strictEqual(dupStart.success, false)
+  assert.strictEqual(rejected.success, false)
+  assert.strictEqual(docs.filter(d => d.ongoing).length, 1, 'concurrent starts must create only one ongoing record')
+  assert.ok(createdCollections.includes('sleep_records'))
 
   // 第二天查今天窗口时仍应带出昨晚未结束的 ongoing 睡眠
   const nextDayList = await fn.main({
@@ -171,21 +188,39 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
   })
   assert.strictEqual(foreignStop.success, false)
 
-  // 正常跨夜结束
+  // 正常跨夜结束（原子转为独立已完成文档并释放进行中锁，之后可再次 start）
   const stopped = await fn.main({
     action: 'stop', familyCode: 'FAM-A', _id: started._id,
     data: { endDate: '2026-12-15', endTime: '06:30' }
   })
   assert.strictEqual(stopped.success, true)
   assert.strictEqual(stopped.durationMinutes, 540)
+  assert.notStrictEqual(stopped._id, started._id)
+  assert.strictEqual(docs.filter(d => d.ongoing).length, 0)
+  assert.strictEqual(docs.length, 1)
   assert.strictEqual(docs[0].ongoing, false)
 
-  // 再次 stop 拒绝
+  // 再次 stop 原 ongoing id 拒绝
   const secondStop = await fn.main({
     action: 'stop', familyCode: 'FAM-A', _id: started._id,
     data: { endDate: '2026-12-15', endTime: '07:00' }
   })
   assert.strictEqual(secondStop.success, false)
+
+  // 忘记停表超过 24 小时后，可通过 update 补填历史醒来时间完成并释放锁
+  const forgotten = await fn.main({
+    action: 'start', familyCode: 'FAM-A',
+    data: { startDate: '2026-12-13', startTime: '13:00', note: '午睡忘停表' }
+  })
+  assert.strictEqual(forgotten.success, true)
+  const repaired = await fn.main({
+    action: 'update', familyCode: 'FAM-A', _id: forgotten._id,
+    data: { startDate: '2026-12-13', startTime: '13:00', endDate: '2026-12-13', endTime: '14:30', note: '已补填醒来时间' }
+  })
+  assert.strictEqual(repaired.success, true)
+  assert.strictEqual(repaired.durationMinutes, 90)
+  assert.strictEqual(docs.filter(d => d.ongoing).length, 0)
+  assert.strictEqual(docs.length, 2)
 
   // 手动补录校验
   const badAdd = await fn.main({
@@ -209,7 +244,7 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
 
   const removed = await fn.main({ action: 'remove', familyCode: 'FAM-A', _id: manual._id })
   assert.strictEqual(removed.success, true)
-  assert.strictEqual(docs.length, 1)
+  assert.strictEqual(docs.length, 2)
 })
 
 test('sleep page handlers match WXML and timer/date controls work cleanly across hide/show', async () => {
@@ -262,15 +297,40 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   refresh.resolve({
     result: {
       success: true,
-      data: [{ _id: 's1', startDate: today, startTime: '08:00', ongoing: true }]
+      data: [
+        { _id: 's1', startDate: dateUtil.addDays(today, -2), startTime: '13:00', ongoing: true },
+        { _id: 'n1', startDate: today, startTime: '09:00', endDate: today, endTime: '10:00', durationMinutes: 60, ongoing: false }
+      ]
     }
   })
   await flush()
   assert.ok(page.data.ongoingSleep && page.data.ongoingSleep._id === 's1')
+  assert.strictEqual(page.data.summary.totalMinutes, 60)
 
-  // 翻日与回今天
+  // 忘记停表的进行中计时支持补填醒来时间并提交 endDate/endTime
+  page.editOngoingFinish()
+  assert.strictEqual(page.data.showForm, true)
+  assert.strictEqual(page.data.editingOngoing, true)
+  assert.strictEqual(page.data.finishOngoing, true)
+  assert.strictEqual(page.data.previewDurationError, '')
+  page.saveManualRecord()
+  const finishCall = calls.shift()
+  assert.strictEqual(finishCall.data.action, 'update')
+  assert.ok(finishCall.data.data.endDate && finishCall.data.data.endTime, 'finishOngoing must send wake date/time')
+  finishCall.resolve({ result: { success: true, durationMinutes: 60 } })
+  await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'n1', startDate: today, startTime: '09:00', endDate: today, endTime: '10:00', durationMinutes: 60, ongoing: false }]
+    }
+  })
+  await flush()
+
+  // 切换到无缓存的历史日期时，不得继续显示今天的小睡汇总
   page.prevDay()
   assert.strictEqual(page.data.selectedDate, dateUtil.addDays(today, -1))
+  assert.strictEqual(page.data.summary.totalMinutes, 0, 'snapshot miss must clear/recompute summary instead of showing previous date')
   calls.shift().resolve({ result: { success: true, data: [] } })
   await flush()
   page.goToday()

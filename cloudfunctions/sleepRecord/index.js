@@ -1,4 +1,5 @@
 const cloud = require('wx-server-sdk')
+const crypto = require('crypto')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 const _ = db.command
@@ -9,10 +10,20 @@ const MAX_RECORDS = 1000
 const MAX_SLEEP_MINUTES = 24 * 60
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 
+function ongoingDocId(familyCode) {
+  return `sleep_ongoing_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
+}
+
 function isCollectionMissing(err) {
   const code = err && (err.errCode || err.code)
   const text = String((err && (err.errMsg || err.message)) || '')
   return code === -502005 || code === 'DATABASE_COLLECTION_NOT_EXIST' || /collection.*not exist/i.test(text)
+}
+
+function isDocMissing(err) {
+  const code = err && (err.errCode || err.code)
+  const text = String((err && (err.errMsg || err.message)) || '')
+  return code === -502002 || code === 'DATABASE_DOCUMENT_NOT_EXIST' || /document.*not exist|cannot find document|not found/i.test(text)
 }
 
 function isValidDate(date) {
@@ -113,6 +124,79 @@ async function listRecords(familyCode, startDate, endDateExclusive) {
   }
 }
 
+async function completeOngoingAtomic({ _id, familyCode, startDate, startTime, endDate, endTime, note, openid }) {
+  const activeId = ongoingDocId(familyCode)
+  let outcome = null
+  await db.runTransaction(async transaction => {
+    let current = null
+    try {
+      const res = await transaction.collection(COLLECTION).doc(_id).get()
+      current = res && res.data
+    } catch (err) {
+      if (isDocMissing(err) || isCollectionMissing(err)) {
+        outcome = { success: false, error: 'record not found' }
+        return
+      }
+      throw err
+    }
+    if (!current || current.familyCode !== familyCode) {
+      outcome = { success: false, error: 'record not found' }
+      return
+    }
+    if (!current.ongoing) {
+      outcome = { success: false, error: '该睡眠记录已结束' }
+      return
+    }
+    const finalStartDate = startDate || current.startDate
+    const finalStartTime = startTime || current.startTime
+    const durationMinutes = calcDurationMinutes(finalStartDate, finalStartTime, endDate, endTime)
+    if (durationMinutes < 0) {
+      outcome = { success: false, error: '醒来时间不能早于入睡时间' }
+      return
+    }
+    if (durationMinutes > MAX_SLEEP_MINUTES) {
+      outcome = { success: false, error: '单次睡眠时长不能超过 24 小时，请改用编辑修正' }
+      return
+    }
+    const finalNote = note !== undefined ? normalizeNote(note) : (current.note || '')
+    if (_id === activeId) {
+      const completed = {
+        familyCode,
+        startDate: finalStartDate,
+        startTime: finalStartTime,
+        endDate,
+        endTime,
+        durationMinutes,
+        ongoing: false,
+        note: finalNote,
+        createBy: current.createBy || openid || '',
+        createTime: current.createTime || db.serverDate(),
+        updateBy: openid || '',
+        updateTime: db.serverDate()
+      }
+      const added = await transaction.collection(COLLECTION).add({ data: completed })
+      await transaction.collection(COLLECTION).doc(_id).remove()
+      outcome = { success: true, _id: added._id, durationMinutes }
+    } else {
+      await transaction.collection(COLLECTION).doc(_id).update({
+        data: {
+          startDate: finalStartDate,
+          startTime: finalStartTime,
+          endDate,
+          endTime,
+          durationMinutes,
+          ongoing: false,
+          note: finalNote,
+          updateBy: openid || '',
+          updateTime: db.serverDate()
+        }
+      })
+      outcome = { success: true, _id, durationMinutes }
+    }
+  })
+  return outcome || { success: false, error: 'record not found' }
+}
+
 exports.main = async event => {
   const { action, familyCode, _id, data, startDate, endDateExclusive } = event || {}
   const { OPENID } = cloud.getWXContext()
@@ -134,17 +218,9 @@ exports.main = async event => {
       if (!data || !isValidDate(data.startDate) || !isValidTime(data.startTime)) {
         return { success: false, error: '请选择有效的入睡日期与时间' }
       }
-      let ongoingExisting = null
-      try {
-        const check = await db.collection(COLLECTION).where({ familyCode: cleanFamily, ongoing: true }).limit(1).get()
-        ongoingExisting = check.data && check.data[0]
-      } catch (err) {
-        if (!isCollectionMissing(err)) throw err
-      }
-      if (ongoingExisting) {
-        return { success: false, error: '当前已有进行中的睡眠记录，请先点“已醒来”结束', existing: ongoingExisting }
-      }
+      const activeId = ongoingDocId(cleanFamily)
       const payload = {
+        _id: activeId,
         familyCode: cleanFamily,
         startDate: data.startDate,
         startTime: data.startTime,
@@ -156,8 +232,21 @@ exports.main = async event => {
         createBy: OPENID || '',
         createTime: db.serverDate()
       }
-      const res = await addWithCollectionInit(payload)
-      return { success: true, _id: res._id }
+      try {
+        const res = await addWithCollectionInit(payload)
+        return { success: true, _id: res._id || activeId }
+      } catch (err) {
+        const existingRes = await db.collection(COLLECTION)
+          .where({ _id: activeId, familyCode: cleanFamily })
+          .limit(1)
+          .get()
+          .catch(() => null)
+        const existing = existingRes && existingRes.data && existingRes.data[0]
+        if (existing) {
+          return { success: false, error: '当前已有进行中的睡眠记录，请先点“已醒来”结束', existing }
+        }
+        throw err
+      }
     }
 
     if (action === 'stop') {
@@ -165,24 +254,14 @@ exports.main = async event => {
       if (!data || !isValidDate(data.endDate) || !isValidTime(data.endTime)) {
         return { success: false, error: '请选择有效的醒来日期与时间' }
       }
-      const owned = await getOwnedRecord(_id, cleanFamily)
-      if (owned.error) return { success: false, error: owned.error }
-      const record = owned.record
-      if (!record.ongoing) return { success: false, error: '该睡眠记录已结束' }
-      const durationMinutes = calcDurationMinutes(record.startDate, record.startTime, data.endDate, data.endTime)
-      if (durationMinutes < 0) return { success: false, error: '醒来时间不能早于入睡时间' }
-      if (durationMinutes > MAX_SLEEP_MINUTES) return { success: false, error: '单次睡眠时长不能超过 24 小时，请改用编辑修正' }
-      const updatePayload = {
+      return await completeOngoingAtomic({
+        _id,
+        familyCode: cleanFamily,
         endDate: data.endDate,
         endTime: data.endTime,
-        durationMinutes,
-        ongoing: false,
-        updateBy: OPENID || '',
-        updateTime: db.serverDate()
-      }
-      if (data.note !== undefined) updatePayload.note = normalizeNote(data.note)
-      await db.collection(COLLECTION).doc(_id).update({ data: updatePayload })
-      return { success: true, durationMinutes }
+        note: data.note,
+        openid: OPENID
+      })
     }
 
     if (action === 'add') {
@@ -217,6 +296,21 @@ exports.main = async event => {
       const owned = await getOwnedRecord(_id, cleanFamily)
       if (owned.error) return { success: false, error: owned.error }
       const wantsCompleted = !owned.record.ongoing || Boolean(data.endDate || data.endTime)
+      if (owned.record.ongoing && wantsCompleted) {
+        if (!isValidDate(data.endDate) || !isValidTime(data.endTime)) {
+          return { success: false, error: '请选择有效的醒来时间' }
+        }
+        return await completeOngoingAtomic({
+          _id,
+          familyCode: cleanFamily,
+          startDate: data.startDate,
+          startTime: data.startTime,
+          endDate: data.endDate,
+          endTime: data.endTime,
+          note: data.note,
+          openid: OPENID
+        })
+      }
       const updatePayload = {
         startDate: data.startDate,
         startTime: data.startTime,
@@ -229,8 +323,7 @@ exports.main = async event => {
           return { success: false, error: '请选择有效的醒来时间' }
         }
         const durationMinutes = calcDurationMinutes(data.startDate, data.startTime, data.endDate, data.endTime)
-        const minDuration = owned.record.ongoing ? 0 : 1
-        if (durationMinutes < minDuration) return { success: false, error: '醒来时间必须晚于入睡时间' }
+        if (durationMinutes < 1) return { success: false, error: '醒来时间必须晚于入睡时间' }
         if (durationMinutes > MAX_SLEEP_MINUTES) return { success: false, error: '单次睡眠时长不能超过 24 小时' }
         updatePayload.endDate = data.endDate
         updatePayload.endTime = data.endTime

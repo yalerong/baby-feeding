@@ -135,6 +135,15 @@ test('healthLog computes antipyretic intervals, home banner, and doctor-visit su
   ], nowTs)
   assert.strictEqual(normalOnly.visible, false, 'normal temperature without medicine must not show banner')
 
+  // 先高烧后退烧到正常体温时，横幅仍展示最高温，同时“最近”必须显示最新正常体温而非旧高烧
+  const cooledDown = healthLog.buildRecentHealthBanner([
+    { _id: 'f1', date: '2026-12-15', time: '10:00', temperature: 39.0, medicineName: '', symptoms: [] },
+    { _id: 'f2', date: '2026-12-15', time: '12:00', temperature: 36.8, medicineName: '', symptoms: [] }
+  ], nowTs)
+  assert.strictEqual(cooledDown.visible, true)
+  assert.ok(cooledDown.title.includes('39.0℃'))
+  assert.ok(cooledDown.desc.includes('12:00 36.8℃'), 'latest normal temperature must not be dropped from banner')
+
   const summary = healthLog.buildIllnessSummary(records, { days: 3, today: '2026-12-15', babyAgeText: '9 个月 21 天' })
   assert.ok(summary.includes('9 个月 21 天'))
   assert.ok(summary.includes('最高体温：38.6℃'))
@@ -279,6 +288,35 @@ test('health page handlers match WXML and hide/show during save does not leave s
   const refreshCall = calls.shift()
   assert.ok(refreshCall && refreshCall.data.action === 'list')
   refreshCall.resolve({ result: { success: true, data: [] } })
+  await flush()
+
+  // 较早的 list 晚于较新的 list 返回时不得覆盖新结果
+  const oldFetch = page.fetchRecords('FAM-A')
+  const oldReq = calls.shift()
+  const newFetch = page.fetchRecords('FAM-A')
+  const newReq = calls.shift()
+  newReq.resolve({ result: { success: true, data: [{ _id: 'newer', date: page.data.today, time: '10:00', temperature: 38.2 }] } })
+  await newFetch
+  assert.strictEqual(page.data.records.length, 1)
+  assert.strictEqual(page.data.records[0]._id, 'newer')
+  oldReq.resolve({ result: { success: true, data: [] } })
+  await oldFetch
+  assert.strictEqual(page.data.records.length, 1, 'superseded list response must not overwrite newer records')
+
+  // 跨午夜回到空白表单时，日期与时间必须同步刷新而不是把昨天时间拼到今天
+  page.setData({ today: '2026-12-14', formDate: '2026-12-14', formTime: '23:55', formTemperature: '', formMedicine: '', formNote: '' })
+  page.onShow()
+  assert.strictEqual(page.data.formDate, dateUtil.todayStr())
+  assert.strictEqual(page.data.formTime, dateUtil.nowTimeStr())
+  calls.shift().resolve({ result: { success: true, data: [] } })
+  await flush()
+
+  // 若有未提交草稿，跨午夜切回时保留原草稿日期与时间
+  page.setData({ today: '2026-12-14', formDate: '2026-12-14', formTime: '23:50', formTemperature: '38.3' })
+  page.onShow()
+  assert.strictEqual(page.data.formDate, '2026-12-14')
+  assert.strictEqual(page.data.formTime, '23:50')
+  calls.shift().resolve({ result: { success: true, data: [] } })
   await flush()
   page.onHide()
 })

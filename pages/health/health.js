@@ -49,6 +49,14 @@ Page({
     const familyChanged = Boolean(this.data.familyCode && this.data.familyCode !== familyCode)
     const dayChanged = Boolean(this.data.today && this.data.today !== today)
 
+    const hasDraft = Boolean(
+      String(this.data.formTemperature || '').trim() ||
+      String(this.data.formMedicine || '').trim() ||
+      String(this.data.formDosage || '').trim() ||
+      (Array.isArray(this.data.formSymptoms) && this.data.formSymptoms.length > 0) ||
+      String(this.data.formNote || '').trim()
+    )
+
     if (familyChanged) {
       this._rawRecords = []
       this._savingOp = null
@@ -57,10 +65,10 @@ Page({
         records: [],
         antipyreticStatus: { visible: false, items: [], disclaimer: healthLog.DISCLAIMER }
       })
-    } else if (!this.data.editingId && (!this.data.formDate || dayChanged)) {
+    } else if (!this.data.editingId && (!this.data.formDate || (dayChanged && !hasDraft))) {
       this.setData({
         formDate: today,
-        formTime: this.data.formTime || dateUtil.nowTimeStr()
+        formTime: dateUtil.nowTimeStr()
       })
     }
 
@@ -136,8 +144,10 @@ Page({
   },
 
   fetchRecords(familyCode = this.data.familyCode) {
+    const seq = this._readSeq = (this._readSeq || 0) + 1
     const generation = this._generation
-    const isCurrent = () => this._active !== false && this._generation === generation && this.data.familyCode === familyCode
+    const isCurrent = () => !this._unloaded && this._active !== false && this._generation === generation &&
+      this._readSeq === seq && this.data.familyCode === familyCode
     this.setData({ loading: true })
     return wx.cloud.callFunction({
       name: 'healthRecord',

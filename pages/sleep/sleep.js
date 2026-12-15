@@ -30,6 +30,7 @@ Page({
     showForm: false,
     editingId: '',
     editingOngoing: false,
+    finishOngoing: false,
     formStartDate: '',
     formStartTime: '',
     formEndDate: '',
@@ -57,6 +58,7 @@ Page({
         showForm: false,
         editingId: '',
         editingOngoing: false,
+        finishOngoing: false,
         timerNote: ''
       })
     }
@@ -117,7 +119,11 @@ Page({
     const cached = pageSnapshot.read('sleep', this.snapshotKey(familyCode, date))
     if (Array.isArray(cached)) {
       this.applyRecords(cached, date, false)
+      return
     }
+    this.setData({
+      summary: sleepLog.summarizeSleepForDate(this._rawRecords || [], date)
+    })
   },
 
   applyRecords(rawRecords, date = this.data.selectedDate, save = true) {
@@ -296,8 +302,9 @@ Page({
     })
   },
 
-  updateDurationPreview(startDate, startTime, endDate, endTime, editingOngoing) {
-    if (editingOngoing && !endDate && !endTime) {
+  updateDurationPreview(startDate, startTime, endDate, endTime, editingOngoing, finishOngoing = false) {
+    const requireEnd = !editingOngoing || finishOngoing
+    if (!requireEnd) {
       this.setData({ previewDurationText: '仅修改入睡时间，保持计时中', previewDurationError: '' })
       return
     }
@@ -316,6 +323,22 @@ Page({
       return
     }
     this.setData({ previewDurationText: `预计时长：${sleepLog.formatDuration(mins)}`, previewDurationError: '' })
+  },
+
+  defaultWakeForOngoing(ongoing) {
+    const today = this.data.today || dateUtil.todayStr()
+    const nowTime = dateUtil.nowTimeStr()
+    const minsNow = sleepLog.calcDurationMinutes(ongoing.startDate, ongoing.startTime, today, nowTime)
+    if (minsNow !== null && minsNow >= 0 && minsNow <= sleepLog.MAX_SLEEP_MINUTES) {
+      return { endDate: today, endTime: nowTime }
+    }
+    const startTs = dateUtil.toBeijingTimestamp(ongoing.startDate, ongoing.startTime)
+    if (startTs !== null) {
+      const plus1h = new Date(startTs + 60 * 60 * 1000)
+      const endDate = dateUtil.formatDate(plus1h)
+      if (endDate <= today) return { endDate, endTime: dateUtil.formatTime(plus1h) }
+    }
+    return { endDate: today, endTime: nowTime }
   },
 
   openManualForm() {
@@ -341,29 +364,64 @@ Page({
       showForm: true,
       editingId: '',
       editingOngoing: false,
+      finishOngoing: false,
       formStartDate: startDate,
       formStartTime: startTime,
       formEndDate: endDate,
       formEndTime: endTime,
       formNote: ''
     })
-    this.updateDurationPreview(startDate, startTime, endDate, endTime, false)
+    this.updateDurationPreview(startDate, startTime, endDate, endTime, false, false)
   },
 
   editOngoingStart() {
     const ongoing = this.data.ongoingSleep
     if (!ongoing) return
+    const wake = this.defaultWakeForOngoing(ongoing)
     this.setData({
       showForm: true,
       editingId: ongoing._id,
       editingOngoing: true,
+      finishOngoing: false,
       formStartDate: ongoing.startDate,
       formStartTime: ongoing.startTime,
-      formEndDate: '',
-      formEndTime: '',
+      formEndDate: wake.endDate,
+      formEndTime: wake.endTime,
       formNote: ongoing.note || ''
     })
-    this.updateDurationPreview(ongoing.startDate, ongoing.startTime, '', '', true)
+    this.updateDurationPreview(ongoing.startDate, ongoing.startTime, wake.endDate, wake.endTime, true, false)
+  },
+
+  editOngoingFinish() {
+    const ongoing = this.data.ongoingSleep
+    if (!ongoing) return
+    const wake = this.defaultWakeForOngoing(ongoing)
+    this.setData({
+      showForm: true,
+      editingId: ongoing._id,
+      editingOngoing: true,
+      finishOngoing: true,
+      formStartDate: ongoing.startDate,
+      formStartTime: ongoing.startTime,
+      formEndDate: wake.endDate,
+      formEndTime: wake.endTime,
+      formNote: ongoing.note || ''
+    })
+    this.updateDurationPreview(ongoing.startDate, ongoing.startTime, wake.endDate, wake.endTime, true, true)
+  },
+
+  setOngoingEditMode(e) {
+    if (!this.data.editingOngoing) return
+    const finishOngoing = e.currentTarget.dataset.mode === 'finish'
+    this.setData({ finishOngoing })
+    this.updateDurationPreview(
+      this.data.formStartDate,
+      this.data.formStartTime,
+      this.data.formEndDate,
+      this.data.formEndTime,
+      true,
+      finishOngoing
+    )
   },
 
   editRecord(e) {
@@ -374,44 +432,45 @@ Page({
       showForm: true,
       editingId: target._id,
       editingOngoing: !!target.ongoing,
+      finishOngoing: false,
       formStartDate: target.startDate,
       formStartTime: target.startTime,
       formEndDate: target.endDate || target.startDate,
       formEndTime: target.endTime || dateUtil.nowTimeStr(),
       formNote: target.note || ''
     })
-    this.updateDurationPreview(target.startDate, target.startTime, target.endDate || target.startDate, target.endTime || dateUtil.nowTimeStr(), !!target.ongoing)
+    this.updateDurationPreview(target.startDate, target.startTime, target.endDate || target.startDate, target.endTime || dateUtil.nowTimeStr(), !!target.ongoing, false)
     if (typeof wx.pageScrollTo === 'function') {
       wx.pageScrollTo({ scrollTop: 0, duration: 250 })
     }
   },
 
   closeForm() {
-    this.setData({ showForm: false, editingId: '', editingOngoing: false })
+    this.setData({ showForm: false, editingId: '', editingOngoing: false, finishOngoing: false })
   },
 
   bindFormStartDate(e) {
     const formStartDate = e.detail.value
     this.setData({ formStartDate })
-    this.updateDurationPreview(formStartDate, this.data.formStartTime, this.data.formEndDate, this.data.formEndTime, this.data.editingOngoing)
+    this.updateDurationPreview(formStartDate, this.data.formStartTime, this.data.formEndDate, this.data.formEndTime, this.data.editingOngoing, this.data.finishOngoing)
   },
 
   bindFormStartTime(e) {
     const formStartTime = e.detail.value
     this.setData({ formStartTime })
-    this.updateDurationPreview(this.data.formStartDate, formStartTime, this.data.formEndDate, this.data.formEndTime, this.data.editingOngoing)
+    this.updateDurationPreview(this.data.formStartDate, formStartTime, this.data.formEndDate, this.data.formEndTime, this.data.editingOngoing, this.data.finishOngoing)
   },
 
   bindFormEndDate(e) {
     const formEndDate = e.detail.value
     this.setData({ formEndDate })
-    this.updateDurationPreview(this.data.formStartDate, this.data.formStartTime, formEndDate, this.data.formEndTime, this.data.editingOngoing)
+    this.updateDurationPreview(this.data.formStartDate, this.data.formStartTime, formEndDate, this.data.formEndTime, this.data.editingOngoing, this.data.finishOngoing)
   },
 
   bindFormEndTime(e) {
     const formEndTime = e.detail.value
     this.setData({ formEndTime })
-    this.updateDurationPreview(this.data.formStartDate, this.data.formStartTime, this.data.formEndDate, formEndTime, this.data.editingOngoing)
+    this.updateDurationPreview(this.data.formStartDate, this.data.formStartTime, this.data.formEndDate, formEndTime, this.data.editingOngoing, this.data.finishOngoing)
   },
 
   bindFormNote(e) {
@@ -431,7 +490,7 @@ Page({
       startTime: this.data.formStartTime,
       note: String(this.data.formNote || '').trim()
     }
-    if (!this.data.editingOngoing) {
+    if (!this.data.editingOngoing || this.data.finishOngoing) {
       data.endDate = this.data.formEndDate
       data.endTime = this.data.formEndTime
     }
@@ -450,7 +509,7 @@ Page({
         throw new Error((res.result && res.result.error) || '保存失败')
       }
       if (!this.canRenderMutation(familyCode)) return
-      this.setData({ saving: false, showForm: false, editingId: '', editingOngoing: false })
+      this.setData({ saving: false, showForm: false, editingId: '', editingOngoing: false, finishOngoing: false })
       wx.showToast({ title: editingId ? '已更新' : '已补录', icon: 'success' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {

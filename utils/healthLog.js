@@ -119,21 +119,23 @@ function getAntipyreticStatus(records, nowTs = dateUtil.nowBeijingTimestamp()) {
 
 function buildRecentHealthBanner(records, nowTs = dateUtil.nowBeijingTimestamp()) {
   const empty = { visible: false, isFever: false, title: '', desc: '' }
-  const recent = (records || [])
+  const recent24h = (records || [])
     .map(record => ({ record, ts: recordTimestamp(record) }))
     .filter(item => item.ts !== null && item.ts <= nowTs && nowTs - item.ts <= DAY_MS)
-    .filter(({ record }) => (typeof record.temperature === 'number' && record.temperature >= 37.5) || !!record.medicineName)
     .sort((a, b) => b.ts - a.ts)
 
-  if (recent.length === 0) return empty
+  const hasAlertSignal = recent24h.some(({ record }) =>
+    (typeof record.temperature === 'number' && record.temperature >= 37.5) || !!record.medicineName
+  )
+  if (!hasAlertSignal) return empty
 
-  const tempItems = recent.filter(({ record }) => typeof record.temperature === 'number')
+  const tempItems = recent24h.filter(({ record }) => typeof record.temperature === 'number' && Number.isFinite(record.temperature))
   let maxTemp = null
   tempItems.forEach(({ record }) => {
     if (maxTemp === null || record.temperature > maxTemp) maxTemp = record.temperature
   })
   const latestTemp = tempItems[0] ? tempItems[0].record : null
-  const antipyretic = getAntipyreticStatus(recent.map(i => i.record), nowTs)
+  const antipyretic = getAntipyreticStatus(recent24h.map(i => i.record), nowTs)
 
   const title = maxTemp !== null && maxTemp >= 37.5
     ? `🌡️ 近 24 小时最高 ${formatTemperature(maxTemp)}`
@@ -145,7 +147,7 @@ function buildRecentHealthBanner(records, nowTs = dateUtil.nowBeijingTimestamp()
     const top = antipyretic.items[0]
     parts.push(`${top.label}已过 ${top.elapsedText}${top.canRetake ? '' : `（还差 ${top.remainingText}）`}`)
   } else {
-    const latestMed = recent.find(({ record }) => !!record.medicineName)
+    const latestMed = recent24h.find(({ record }) => !!record.medicineName)
     if (latestMed) parts.push(`最近用药：${latestMed.record.medicineName}`)
   }
 

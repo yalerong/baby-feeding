@@ -63,8 +63,31 @@
 .timer-sub-actions {
   display: flex;
   justify-content: center;
-  gap: 36rpx;
+  flex-wrap: wrap;
+  gap: 28rpx;
   margin-top: 20rpx;
+}
+
+.ongoing-mode-row {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.ongoing-mode-pill {
+  flex: 1;
+  text-align: center;
+  font-size: 24rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: #F4F2EE;
+  color: #666;
+}
+
+.ongoing-mode-pill.active {
+  background: #E2F4E9;
+  color: #2F7D50;
+  font-weight: 500;
 }
 
 .timer-link {
