@@ -4,9 +4,9 @@ const path = require('path')
 const vm = require('vm')
 
 function world(name, options = {}) {
-  const docs = [], queries = []
+  const docs = [], queries = [], deletedFiles = [], removedIds = []
   let writeCount = 0, transactions = 0, collections = 0, commitReplyLost = false
-  const existing = { _id: 'existing', familyCode: 'FAMILY', date: '2026-11-03', images: ['cloud://keep'] }
+  const existing = options.existing || { _id: 'existing', familyCode: 'FAMILY', date: '2026-11-03', images: ['cloud://keep'] }
   function collection(buffer = docs) {
     collections += 1
     return {
@@ -25,7 +25,8 @@ function world(name, options = {}) {
       doc(id) {
         return {
           get: async () => ({ data: docs.find(doc => doc._id === id) || (id === existing._id ? existing : null) }),
-          update: async ({ data }) => { docs.push({ _id: id, ...data }); return { stats: { updated: 1 } } }
+          update: async ({ data }) => { docs.push({ _id: id, ...data }); return { stats: { updated: 1 } } },
+          remove: async () => { removedIds.push(id); return { stats: { removed: 1 } } }
         }
       }
     }
@@ -48,14 +49,21 @@ function world(name, options = {}) {
       return { result: undefined }
     }
   }
-  const cloud = { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'parent' }) }
+  const cloud = {
+    init() {}, database: () => db, getWXContext: () => ({ OPENID: 'parent' }),
+    async deleteFile({ fileList }) {
+      deletedFiles.push(...fileList)
+      if (options.failDeleteFile) throw new Error('storage down')
+      return { fileList: fileList.map(fileID => ({ fileID, status: options.deleteFileStatus || 0 })) }
+    }
+  }
   const filename = path.resolve(__dirname, '../cloudfunctions', name, 'index.js')
   const module = { exports: {} }
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module, exports: module.exports, console: { error() {} },
     require(id) { return id === 'wx-server-sdk' ? cloud : id.startsWith('.') ? require(path.resolve(path.dirname(filename), id)) : require(id) }
   }, { filename })
-  return { main: module.exports.main, docs, queries, transactions: () => transactions, collections: () => collections }
+  return { main: module.exports.main, docs, queries, deletedFiles, removedIds, transactions: () => transactions, collections: () => collections }
 }
 
 const base = { familyCode: 'FAMILY', date: '2026-11-03', time: '09:00' }
@@ -194,13 +202,58 @@ for (const name of ['addRecord', 'updateRecord', 'batchFeeding']) {
 }
 
 test('invalid rows reject the entire batch before starting a transaction', async () => {
-  for (const records of [[rows[0], { ...rows[1], formula: -1 }], [rows[0], null]]) {
+  for (const records of [[rows[0], { ...rows[1], formula: -1 }], [rows[0], null], [rows[0], { ...rows[1], time: '' }], [rows[0], { ...rows[1], date: '' }]]) {
     const api = world('batchFeeding')
     const result = await api.main({ familyCode: 'FAMILY', records })
     assert.strictEqual(result.success, false)
     assert.strictEqual(api.docs.length, 0)
     assert.strictEqual(api.transactions(), 0)
   }
+})
+
+test('deleteRecord removes only own feeding-photos from cloud storage and tolerates storage errors', async () => {
+  const own = 'cloud://family/feeding-photos/1793700000000-abc123.jpg'
+  const foreign = 'cloud://family/avatars/1793700000000-abc123.jpg'
+  const api = world('deleteRecord', { existing: { _id: 'rec-1', familyCode: 'FAMILY', images: [own, foreign, own] } })
+  const mismatch = await api.main({ _id: 'rec-1', familyCode: 'OTHER' })
+  assert.strictEqual(mismatch.success, false)
+  assert.deepStrictEqual(api.removedIds, [])
+  assert.deepStrictEqual(api.deletedFiles, [])
+
+  const ok = await api.main({ _id: 'rec-1', familyCode: 'FAMILY' })
+  assert.strictEqual(ok.success, true)
+  assert.strictEqual(ok.photosCleaned, true)
+  assert.deepStrictEqual(api.removedIds, ['rec-1'])
+  assert.deepStrictEqual(api.deletedFiles, [own])
+
+  const storageDown = world('deleteRecord', { existing: { _id: 'rec-2', familyCode: 'FAMILY', images: [own] }, failDeleteFile: true })
+  const res = await storageDown.main({ _id: 'rec-2', familyCode: 'FAMILY' })
+  assert.strictEqual(res.success, true, 'storage cleanup failure must not fail record deletion')
+  assert.strictEqual(res.photosCleaned, false)
+})
+
+test('updateRecord cleans up only removed own feeding-photos and rejects missing date or time', async () => {
+  const keep = 'cloud://family/feeding-photos/1793700000000-aaa111.jpg'
+  const drop = 'cloud://family/feeding-photos/1793700000001-bbb222.jpg'
+  const foreign = 'cloud://family/other/1793700000002-ccc333.jpg'
+  const existing = { _id: 'rec-1', familyCode: 'FAMILY', date: '2026-11-03', time: '09:00', images: [keep, drop, foreign] }
+
+  const badDate = world('updateRecord', { existing })
+  assert.strictEqual((await badDate.main({ _id: 'rec-1', familyCode: 'FAMILY', date: '', time: '09:00', formula: 60 })).success, false)
+  assert.strictEqual(badDate.docs.length, 0)
+
+  // 未传 images（旧客户端）保留原有图片且不清理存储
+  const legacy = world('updateRecord', { existing })
+  const legacyRes = await legacy.main({ ...base, _id: 'rec-1', formula: 60 })
+  assert.strictEqual(legacyRes.success, true)
+  assert.deepStrictEqual(legacy.deletedFiles, [])
+
+  // 传了新的 images：只删掉被移走的合法 feeding-photos 文件
+  const api = world('updateRecord', { existing })
+  const res = await api.main({ ...base, _id: 'rec-1', formula: 60, images: [keep] })
+  assert.strictEqual(res.success, true)
+  assert.strictEqual(res.photosCleaned, true)
+  assert.deepStrictEqual(api.deletedFiles, [drop])
 })
 
 test('supplement lookup failure stays a failure instead of clearing the taken state', async () => {

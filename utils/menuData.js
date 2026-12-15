@@ -844,9 +844,12 @@ function generateWeeklyMenu({ birthDate, weekStart, excludedIngredients, unlocke
 }
 
 function generateMonthlyMenu({ birthDate, monthStart, excludedIngredients, unlockedFoods }) {
+  const firstWeekStart = weekStartFor(monthStart)
+  const monthPrefix = monthStart.substring(0, 7)
   const weeks = []
-  for (let i = 0; i < 4; i++) {
-    const weekStart = dateUtil.addDays(monthStart, i * 7)
+  for (let i = 0; i < 6; i++) {
+    const weekStart = dateUtil.addDays(firstWeekStart, i * 7)
+    if (i > 0 && weekStart.substring(0, 7) > monthPrefix) break
     weeks.push(generateWeeklyMenu({ birthDate, weekStart, excludedIngredients, unlockedFoods }))
   }
   return {

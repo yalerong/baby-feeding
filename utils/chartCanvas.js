@@ -3,7 +3,7 @@
 function withChartCanvas(selector, dpr, draw) {
   const query = wx.createSelectorQuery()
   query.select(selector).fields({ node: true, size: true }).exec(res => {
-    if (!res || !res[0]) return
+    if (!res || !res[0] || !res[0].node) return
     const canvas = res[0].node
     const ctx = canvas.getContext('2d')
     const width = res[0].width

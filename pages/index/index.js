@@ -45,22 +45,11 @@ Page({
     babyMilestone: '',
     lastFeedingTs: 0,
     sinceLastFeedingText: '',
-    feedingReminderMinutes: feedingAudit.DEFAULT_REMINDER_MINUTES,
-    feedingReminderAuto: true,
     feedingRecommendationText: `正在根据近 ${RECOMMENDATION_WINDOW_DAYS} 天喝奶记录计算建议`,
     feedingPeriodRecommendations: {
       daytime: { minutes: 240, sampleCount: 0, usingDefault: true },
       nighttime: { minutes: 240, sampleCount: 0, usingDefault: true }
     },
-    feedingReminderPickerLabel: '4 小时',
-    feedingReminderOptions: [
-      { minutes: 180, label: '3 小时' },
-      { minutes: 210, label: '3.5 小时' },
-      { minutes: 240, label: '4 小时' },
-      { minutes: 270, label: '4.5 小时' },
-      { minutes: 300, label: '5 小时' }
-    ],
-    feedingReminderIndex: 2,
     feedingIntervalReminder: {
       visible: false,
       text: ''
@@ -100,15 +89,16 @@ Page({
     this._homeGeneration = (this._homeGeneration || 0) + 1
     const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
     const today = todayStr()
-    const currentDate = this.data.currentDate || today
-    const savedReminderMinutes = Number(wx.getStorageSync('feedingReminderMinutes'))
-    const feedingReminderMinutes = savedReminderMinutes || feedingAudit.DEFAULT_REMINDER_MINUTES
-    const feedingReminderIndex = this.data.feedingReminderOptions.findIndex(item => item.minutes === feedingReminderMinutes)
-    if (familyCode !== this.data.familyCode) {
-      this._prevFeedingByDate = {}
+    const wasViewingToday = !this.data.currentDate || this.data.currentDate === this.data.todayDate
+    const currentDate = wasViewingToday ? today : this.data.currentDate
+    const dayChanged = Boolean(this.data.todayDate && this.data.todayDate !== today)
+    if (familyCode !== this.data.familyCode || dayChanged) {
       this._dailyReviewRequestDate = ''
       this.stopFeedingSync()
       this.stopSupplementSync()
+    }
+    if (familyCode !== this.data.familyCode) {
+      this._prevFeedingByDate = {}
       this.setData({
         dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 },
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
@@ -123,10 +113,6 @@ Page({
       familyCode,
       todayDate: today,
       currentDate,
-      feedingReminderMinutes,
-      feedingReminderAuto: !savedReminderMinutes,
-      feedingReminderIndex: feedingReminderIndex === -1 ? 2 : feedingReminderIndex,
-      feedingReminderPickerLabel: feedingAudit.formatReminderHours(feedingReminderMinutes),
       cryAlertTemplateId: getApp().globalData.cryAlertTemplateId || ''
     })
 
@@ -306,6 +292,11 @@ Page({
   startSinceTimer() {
     this.stopSinceTimer()
     this._sinceTimer = setInterval(() => {
+      const today = todayStr()
+      if (this._homeActive !== false && this.data.todayDate && today !== this.data.todayDate) {
+        this.onShow()
+        return
+      }
       this.refreshSinceLastFeeding()
     }, 60000)
   },
@@ -330,7 +321,7 @@ Page({
     const diff = Math.floor((dateUtil.nowBeijingTimestamp() - this.data.lastFeedingTs) / 60000)
     const period = feedingAudit.getPeriodForTimestamps(this.data.lastFeedingTs, dateUtil.nowBeijingTimestamp())
     const suggested = this.data.feedingPeriodRecommendations[period]
-    const reminderMinutes = this.data.feedingReminderAuto && suggested ? suggested.minutes : this.data.feedingReminderMinutes
+    const reminderMinutes = (suggested && suggested.minutes) || feedingAudit.DEFAULT_REMINDER_MINUTES
     const overdue = feedingAudit.isFeedingOverdue(diff, reminderMinutes)
     this.setData({
       sinceLastFeedingText: formatIntervalText(diff),
@@ -338,19 +329,6 @@ Page({
         ? { visible: true, text: `已达到${period === 'nighttime' ? '夜间' : '白天'} ${feedingAudit.formatReminderHours(reminderMinutes)} 提醒间隔，请确认是否需要喂奶或补记。` }
         : { visible: false, text: '' }
     })
-  },
-
-  onFeedingReminderChange(e) {
-    const index = Number(e.detail.value)
-    const option = this.data.feedingReminderOptions[index]
-    if (!option) return
-    wx.setStorageSync('feedingReminderMinutes', option.minutes)
-    this.setData({
-      feedingReminderMinutes: option.minutes,
-      feedingReminderIndex: index,
-      feedingReminderPickerLabel: feedingAudit.formatReminderHours(option.minutes),
-      feedingReminderAuto: false
-    }, () => this.refreshSinceLastFeeding())
   },
 
   loadFeedingReminderRecommendation() {

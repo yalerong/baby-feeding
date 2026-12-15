@@ -393,6 +393,54 @@ async function run() {
     await world.page.syncSolidFoodTrial({ before: null, after: record({ date: dateUtil.addDays(today, 1), solidFoodDishName: '南瓜泥' }), recordId: 'r2' })
     assert.strictEqual(world.trials.length, before)
   })
+
+  await test('delete waits for delayed trial revert before toast and navigation', async () => {
+    const world = makeWorld()
+    world.delaySync = true
+    world.trials.push({ foodName: '胡萝卜', trialCount: 1, status: 'tracking', lastTriedDate: today, logSources: { [today]: 'r1' } })
+    const rec = record({ _id: 'r1', familyCode: 'FAM', solidFoodDishName: '胡萝卜泥' })
+    world.page.data.isEdit = true
+    world.page.data._id = 'r1'
+    world.page._originalRecord = rec
+    world.modalAnswers.push({ confirm: true })
+    world.page.deleteRecord()
+    assert.strictEqual(world.calls.filter(c => c.startsWith('deleteRecord:')).length, 1)
+    assert.strictEqual(world.page.data.saving, true)
+    assert.strictEqual(world.hidden, 0)
+    assert.strictEqual(world.navigated, 0)
+    // 删除进行中再次点删除必须被忽略
+    world.page.deleteRecord()
+    assert.strictEqual(world.calls.filter(c => c.startsWith('deleteRecord:')).length, 1)
+    await flushTimers()
+    assert.strictEqual(world.trials[0].trialCount, 0)
+    assert.strictEqual(world.hidden, 1)
+    assert.ok(world.toasts[world.toasts.length - 1].includes('已回退 胡萝卜 当天试吃'))
+    assert.strictEqual(world.navigated, 1)
+    const template = require('fs').readFileSync(require('path').join(__dirname, '../pages/add/add.wxml'), 'utf8')
+    assert.ok(template.includes('disabled="{{saving}}" bindtap="deleteRecord"'))
+  })
+
+  await test('retrying failed trial revert after delete reuses the deleted record without calling deleteRecord again', async () => {
+    const world = makeWorld()
+    world.listDown = true
+    world.trials.push({ foodName: '胡萝卜', trialCount: 1, status: 'tracking', lastTriedDate: today, logSources: { [today]: 'r1' } })
+    const rec = record({ _id: 'r1', familyCode: 'FAM', solidFoodDishName: '胡萝卜泥' })
+    world.page.data.isEdit = true
+    world.page.data._id = 'r1'
+    world.page._originalRecord = rec
+    // 第一次 modal 是确认删除，第二次是失败后的重试同步
+    world.modalAnswers.push({ confirm: true }, { confirm: true })
+    world.page.deleteRecord()
+    await Promise.resolve()
+    await Promise.resolve()
+    world.listDown = false
+    await flushTimers()
+    assert.strictEqual(world.calls.filter(c => c.startsWith('deleteRecord:')).length, 1)
+    assert.strictEqual(world.calls.filter(c => c === 'foodTrial:undoLog').length, 1)
+    assert.strictEqual(world.trials[0].trialCount, 0)
+    assert.ok(world.modals.some(m => m.content.includes('记录已删除，试吃未回退') && m.confirmText === '重试同步'))
+    assert.strictEqual(world.navigated, 1)
+  })
 }
 
 run().catch(err => {

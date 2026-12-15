@@ -512,8 +512,13 @@ Page({
       return
     }
 
-    const breast = parseFloat(this.data.breastMilk) || 0
-    const formula = parseFloat(this.data.formula) || 0
+    const parseMilk = value => (value === '' || value === null || value === undefined) ? 0 : Number(value)
+    const breast = parseMilk(this.data.breastMilk)
+    const formula = parseMilk(this.data.formula)
+    if (!Number.isFinite(breast) || breast < 0 || !Number.isFinite(formula) || formula < 0 || !Number.isFinite(breast + formula)) {
+      wx.showToast({ title: '奶量需为大于等于0的数字', icon: 'none' })
+      return
+    }
     const waterMl = feedingAudit.parseWaterMl(this.data.waterMl)
     if (waterMl === null) {
       wx.showToast({ title: '饮水量请填非负整数', icon: 'none' })
@@ -634,7 +639,7 @@ Page({
         })
         return syncTrial().then(syncResult => {
           wx.hideLoading()
-          if (isEdit && this._originalRecord && Array.isArray(this._originalRecord.images)) {
+          if (isEdit && !res.result.photosCleaned && this._originalRecord && Array.isArray(this._originalRecord.images)) {
             this.cleanupImages(this._originalRecord.images.filter(url => !payload.images.includes(url)))
           }
           finish(syncResult)
@@ -669,6 +674,7 @@ Page({
         : []
       let chain = Promise.resolve(trials)
       let syncFailure = ''
+      let revertedFoods = []
       if (beforeSolid) {
         const beforeFoods = solidFood.getCanonicalFoods({ dishId: before.solidFoodDishId, name: before.solidFoodDishName, foods: before.solidFoodFoods, extraFoods })
         chain = this.loadOtherSolidFoods(before.date, recordId, extraFoods, familyCode).then(otherSources => {
@@ -688,6 +694,7 @@ Page({
             .then(() => wx.cloud.callFunction({ name: 'foodTrial', data: { action: 'list', familyCode } }))
             .then(listRes => {
               if (!listRes.result || !listRes.result.success) throw new Error('foodTrial list failed')
+              revertedFoods = revert
               if (revert.length && !silent) wx.showToast({ title: `已回退 ${revert.join('、')} 当天试吃`, icon: 'none' })
               return listRes.result.data || []
             })
@@ -708,7 +715,11 @@ Page({
       }
       return chain.then(freshTrials => {
         if (!freshTrials) return { status: 'failed', message: syncFailure || '试吃未同步' }
-        if (!afterSolid) return { status: 'noop', message: '' }
+        if (!afterSolid) {
+          return revertedFoods.length
+            ? { status: 'reverted', message: `已回退 ${revertedFoods.join('、')} 当天试吃` }
+            : { status: 'noop', message: '' }
+        }
         const nameChanged = !before || before.solidFoodDishName !== after.solidFoodDishName
         if (afterFoods.length === 0) {
           const message = nameChanged ? '没认出食材，未自动记试吃；可在菜单-食物解锁里手动记' : ''
@@ -781,6 +792,7 @@ Page({
   },
 
   deleteRecord() {
+    if (this.data.saving || this._deleteModalOpen) return
     if (!this.data.isEdit || !this.data._id) return
     if (!this._originalRecord) {
       wx.showToast({ title: '记录还没加载完成，稍后再试', icon: 'none' })
@@ -788,35 +800,80 @@ Page({
     }
 
     const familyCode = wx.getStorageSync('familyCode')
+    const recordId = this.data._id
+    const originalRecord = this._originalRecord
+    this._deleteModalOpen = true
     wx.showModal({
       title: '确认删除',
       content: '删除后无法恢复，确定吗？',
       confirmColor: '#ff4d4f',
       success: (res) => {
-        if (res.confirm) {
-          wx.showLoading({ title: '删除中...', mask: true })
-          wx.cloud.callFunction({
-            name: 'deleteRecord',
-            data: { _id: this.data._id, familyCode }
-          }).then(res => {
-            wx.hideLoading()
-            if (!res.result || !res.result.success) {
-              wx.showToast({ title: '删除失败', icon: 'none' })
+        this._deleteModalOpen = false
+        if (!res.confirm || this.data.saving || this._addUnloaded) return
+        this.setData({ saving: true })
+        wx.showLoading({ title: '删除中...', mask: true })
+        let deleted = false
+        wx.cloud.callFunction({
+          name: 'deleteRecord',
+          data: { _id: recordId, familyCode }
+        }).then(res => {
+          if (!res.result || !res.result.success) {
+            if (!this._addUnloaded) {
+              wx.hideLoading()
+              this.setData({ saving: false })
+            }
+            if (!this._addUnloaded && this._addActive !== false) wx.showToast({ title: '删除失败', icon: 'none' })
+            return
+          }
+          deleted = true
+          feedingReminderCache.clearForToday(familyCode, todayStr())
+          if (!res.result.photosCleaned) this.cleanupImages(originalRecord.images)
+          const syncTrial = () => this.syncSolidFoodTrial({
+            before: originalRecord,
+            after: null,
+            recordId,
+            silent: true
+          })
+          const finish = syncResult => this.finishMutation(familyCode, () => {
+            if (syncResult && syncResult.status === 'failed' && syncResult.message) {
+              wx.showModal({
+                title: '已删除',
+                content: `记录已删除，试吃未回退：${syncResult.message}`,
+                confirmText: '重试同步',
+                cancelText: '稍后',
+                success: modalRes => {
+                  if (modalRes.confirm) {
+                    wx.showLoading({ title: '同步中...', mask: true })
+                    syncTrial().then(retryResult => {
+                      if (!this._addUnloaded) wx.hideLoading()
+                      finish(retryResult)
+                    })
+                    return
+                  }
+                  this.finishMutation(familyCode, () => wx.navigateBack())
+                },
+                fail: () => this.finishMutation(familyCode, () => wx.navigateBack())
+              })
               return
             }
-            feedingReminderCache.clearForToday(familyCode, todayStr())
-            this.syncSolidFoodTrial({ before: this._originalRecord, after: null, recordId: this.data._id })
-            this.cleanupImages(this._originalRecord.images)
-            this.finishMutation(familyCode, () => {
-              wx.showToast({ title: '已删除', icon: 'success' })
-              setTimeout(() => this.finishMutation(familyCode, () => wx.navigateBack()), 800)
-            })
-          }).catch(err => {
-            wx.hideLoading()
-            console.error(err)
-            wx.showToast({ title: '删除失败', icon: 'none' })
+            const title = syncResult && syncResult.message ? `已删除，${syncResult.message}`.slice(0, 40) : '已删除'
+            wx.showToast({ title, icon: 'success', duration: syncResult && syncResult.message ? 2500 : 1500 })
+            setTimeout(() => this.finishMutation(familyCode, () => wx.navigateBack()), 800)
           })
-        }
+          return syncTrial().then(syncResult => {
+            if (!this._addUnloaded) wx.hideLoading()
+            finish(syncResult)
+          })
+        }).catch(err => {
+          if (!this._addUnloaded) wx.hideLoading()
+          console.error(err)
+          if (deleted) return
+          if (!this._addUnloaded) this.setData({ saving: false })
+          if (!this._addUnloaded && this._addActive !== false) wx.showToast({ title: '删除失败', icon: 'none' })
+        })
+      },
+      fail: () => {
+        this._deleteModalOpen = false
       }
     })
   },

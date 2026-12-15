@@ -197,5 +197,41 @@ async function main() {
   assert.strictEqual(env.calls[0].data.total, 0)
   assert.strictEqual(env.calls[0].data.date, env.today)
   console.log('ok - quick water-only entries require positive whole milliliters and do not create milk')
+
+  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  env = world()
+  const prevDay = dateUtil.addDays(env.today, -1)
+  env.page.data.todayDate = prevDay
+  env.page.data.currentDate = prevDay
+  env.page.onShow()
+  assert.strictEqual(env.page.data.todayDate, env.today)
+  assert.strictEqual(env.page.data.currentDate, env.today, 'viewing yesterday as today must advance across midnight')
+  env.page.onHide()
+
+  env = world()
+  const olderDay = dateUtil.addDays(env.today, -3)
+  env.page.data.todayDate = prevDay
+  env.page.data.currentDate = olderDay
+  env.page.onShow()
+  assert.strictEqual(env.page.data.todayDate, env.today)
+  assert.strictEqual(env.page.data.currentDate, olderDay, 'intentionally viewing a historical date must stay on that date')
+  env.page.onHide()
+  console.log('ok - home advances across midnight only when previously viewing today')
+
+  env = world()
+  env.storage.set('feedingReminderMinutes', 180)
+  env.page.onShow()
+  env.page.data.feedingPeriodRecommendations = {
+    daytime: { minutes: 300, sampleCount: 6, usingDefault: false },
+    nighttime: { minutes: 300, sampleCount: 6, usingDefault: false }
+  }
+  env.page.data.lastFeedingTs = dateUtil.nowBeijingTimestamp() - 240 * 60000
+  env.page.refreshSinceLastFeeding()
+  assert.strictEqual(env.page.data.feedingIntervalReminder.visible, false, 'stale manual reminder cache must not override period recommendations')
+  env.page.data.lastFeedingTs = dateUtil.nowBeijingTimestamp() - 310 * 60000
+  env.page.refreshSinceLastFeeding()
+  assert.strictEqual(env.page.data.feedingIntervalReminder.visible, true)
+  env.page.onHide()
+  console.log('ok - obsolete feedingReminderMinutes storage no longer overrides recommended intervals')
 }
 main().catch(err => { console.error(err); process.exitCode = 1 })

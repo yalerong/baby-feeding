@@ -120,6 +120,6 @@
   </view>
 
   <button class="btn-primary" disabled="{{saving}}" bindtap="submit">{{saving ? '保存中...' : (isEdit ? '保存修改' : '保存记录')}}</button>
-  <button wx:if="{{isEdit}}" class="btn-danger" bindtap="deleteRecord">删除记录</button>
+  <button wx:if="{{isEdit}}" class="btn-danger" disabled="{{saving}}" bindtap="deleteRecord">删除记录</button>
   <button class="btn-secondary" bindtap="goBack">取消</button>
 </view>

@@ -459,7 +459,9 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
   },
 
   openWeek(e) {
-    const weekStart = e.currentTarget.dataset.week
+    const raw = e.currentTarget.dataset.week
+    if (!raw) return
+    const weekStart = this.getWeekStart(raw)
     this.setData({ weekStart, viewMode: 'week' })
     this.loadWeek(weekStart)
   },

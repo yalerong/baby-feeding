@@ -50,6 +50,7 @@ Page({
   onHide() {
     this._statsActive = false
     this._statsSeq = (this._statsSeq || 0) + 1
+    this.resetChartTouch()
     if (this._statsLoading) wx.hideLoading()
     this._statsLoading = false
   },
@@ -127,6 +128,7 @@ Page({
     this._allDailyStats = dailyStats
     this._dailyStats = isAll ? [] : dailyStats
     this._statsVisibleKey = key
+    this.resetChartTouch()
     const seq = this._statsSeq
     this.setData({
       stats: this.calculateStatsFromDaily(dailyStats),
@@ -237,6 +239,7 @@ Page({
       .filter(d => this.hasDailyRecord(d))
       .sort((a, b) => a.date.localeCompare(b.date))
     this._dailyStats = monthData
+    this.resetChartTouch()
     this.setData({
       selectedMonth: this.formatMonthLabel(month),
       viewMode: 'monthDetail',
@@ -251,6 +254,7 @@ Page({
 
   backToMonthList() {
     this._dailyStats = []
+    this.resetChartTouch()
     const dailyStats = this._allDailyStats || []
     this.setData({
       selectedMonth: '',
@@ -322,14 +326,14 @@ Page({
         if (d.breast > 0) {
           ctx.fillStyle = isSelected ? '#FFC940' : '#96D5B0'
           const y = padding.top + chartH - breastH
-          this.roundRect(ctx, x, y, barWidth, breastH, { tl: 3, tr: 3, bl: 0, br: 0 }, true)
+          const r = d.formula > 0 ? { tl: 0, tr: 0, bl: 0, br: 0 } : { tl: 3, tr: 3, bl: 0, br: 0 }
+          this.roundRect(ctx, x, y, barWidth, breastH, r, true)
         }
 
         if (d.formula > 0) {
           ctx.fillStyle = isSelected ? '#FFBA33' : '#7DBBE8'
           const y = padding.top + chartH - breastH - formulaH
-          const r = d.breast > 0 ? { tl: 0, tr: 0, bl: 3, br: 3 } : { tl: 3, tr: 3, bl: 3, br: 3 }
-          this.roundRect(ctx, x, y, barWidth, formulaH, r, true)
+          this.roundRect(ctx, x, y, barWidth, formulaH, { tl: 3, tr: 3, bl: 0, br: 0 }, true)
         }
 
         if (isSelected && d.total > 0) {
@@ -409,35 +413,87 @@ Page({
     }
   },
 
+  resetChartTouch() {
+    this._lastTouchHitDate = undefined
+    this._selectedBeforeTouch = undefined
+    this._touchMoved = false
+  },
+
+  clearChartSelection() {
+    this.resetChartTouch()
+    if (!this.data.selectedChartItem) return
+    const all = this._dailyStats || []
+    this.setData({
+      selectedChartItem: null,
+      stats: this.calculateStatsFromDaily(all),
+      avgStats: this.calculateAverageStats(all),
+      displayDailyStats: all
+    }, () => this.drawChart(all))
+  },
+
+  findChartHit(point) {
+    const x = point.x
+    const y = point.y
+    if (x === null || y === null) return null
+    return this.data.chartHitAreas
+      .slice()
+      .reverse()
+      .find(area => x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height) || null
+  },
+
+  // 真机 canvas 上 bindtouchstart 返回画布内坐标，bindtap 的 e.detail 却是视口坐标。
+  // 优先采用刚发生的 touchstart 命中结果，避免视口偏移导致点击柱子后被误判为空白而立即取消。
   onChartTap(e) {
-    const point = this.getChartTapPoint(e)
-    this.selectChartItemByPoint(point)
+    if (this._lastTouchHitDate !== undefined) {
+      const hitDate = this._lastTouchHitDate
+      const beforeDate = this._selectedBeforeTouch
+      const moved = this._touchMoved
+      this.resetChartTouch()
+      if (moved) return
+      if (!hitDate || beforeDate === hitDate) this.clearChartSelection()
+      return
+    }
+    const hit = this.findChartHit(this.getChartTapPoint(e))
+    if (!hit) {
+      this.clearChartSelection()
+      return
+    }
+    if (this.data.selectedChartItem && this.data.selectedChartItem.date === hit.data.date) {
+      this.clearChartSelection()
+      return
+    }
+    this.applyChartSelection(hit)
   },
 
   onChartTouch(e) {
-    const point = this.getChartTapPoint(e)
-    this.selectChartItemByPoint(point)
+    const hit = this.findChartHit(this.getChartTapPoint(e))
+    if (e && e.type === 'touchstart') {
+      this._lastTouchHitDate = hit ? hit.data.date : null
+      this._selectedBeforeTouch = this.data.selectedChartItem ? this.data.selectedChartItem.date : ''
+      this._touchMoved = false
+    } else if (e && e.type === 'touchmove') {
+      this._touchMoved = true
+    }
+    if (hit && (!this.data.selectedChartItem || this.data.selectedChartItem.date !== hit.data.date)) {
+      this.applyChartSelection(hit)
+    }
+  },
+
+  applyChartSelection(hit) {
+    const selectedDay = (this._dailyStats || []).find(item => item.date === hit.data.date)
+    this.setData({
+      selectedChartItem: hit.data,
+      stats: this.calculateStatsFromDaily(selectedDay ? [selectedDay] : []),
+      avgStats: this.calculateAverageStats(selectedDay ? [selectedDay] : []),
+      displayDailyStats: selectedDay ? [selectedDay] : []
+    }, () => this.drawChart(this._dailyStats))
   },
 
   selectChartItemByPoint(point) {
-    const x = point.x
-    const y = point.y
-    if (x === null || y === null) return
-
-    const hit = this.data.chartHitAreas
-      .slice()
-      .reverse()
-      .find(area => x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height)
-
+    const hit = this.findChartHit(point)
     if (hit) {
       if (this.data.selectedChartItem && this.data.selectedChartItem.date === hit.data.date) return
-      const selectedDay = (this._dailyStats || []).find(item => item.date === hit.data.date)
-      this.setData({
-        selectedChartItem: hit.data,
-        stats: this.calculateStatsFromDaily(selectedDay ? [selectedDay] : []),
-        avgStats: this.calculateAverageStats(selectedDay ? [selectedDay] : []),
-        displayDailyStats: selectedDay ? [selectedDay] : []
-      }, () => this.drawChart(this._dailyStats))
+      this.applyChartSelection(hit)
     }
   },
 

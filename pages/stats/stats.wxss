@@ -252,10 +252,25 @@
   font-weight: 600;
 }
 
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
 .selection-type {
   font-size: 30rpx;
   color: #333;
   font-weight: 600;
+}
+
+.selection-clear {
+  font-size: 24rpx;
+  color: #76C393;
+  padding: 4rpx 14rpx;
+  border-radius: 20rpx;
+  background: #fff;
+  border: 1rpx solid #76C393;
 }
 
 .selection-detail {

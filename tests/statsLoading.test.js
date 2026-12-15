@@ -259,6 +259,57 @@ async function test(name, fn) {
     assert.strictEqual(page._dailyStats.length, 2)
     assert.strictEqual(page.data.dailyStats, undefined)
     assert.strictEqual(world.calls.length, 1)
+
+    // 再点同一柱子可取消选中并恢复整个周期的汇总
+    page.onChartTap({ detail: { x: 10, y: 10 } })
+    assert.strictEqual(page.data.selectedChartItem, null)
+    assert.strictEqual(page.data.stats.totalMilk, 1100)
+    assert.strictEqual(page.data.displayDailyStats.length, 2)
+  })
+
+  await test('real touchstart+tap selects once, second tap deselects, and empty-area tap or button clears selection', async () => {
+    const world = makeWorld(), page = world.page()
+    page.onShow()
+    await flush()
+    world.resolve(0, [daily('2026-10-24', 400), daily('2026-10-23', 700)])
+    await flush()
+    page.data.chartHitAreas = [
+      page.createHitArea(0, 0, 20, 20, page._dailyStats[0]),
+      page.createHitArea(30, 0, 20, 20, page._dailyStats[1])
+    ]
+    // 第一次点击：真机 touchstart 是画布坐标，随后的 tap e.detail 是带视口偏移的坐标，必须保持选中
+    page.onChartTouch({ type: 'touchstart', touches: [{ x: 10, y: 10 }] })
+    page.onChartTap({ detail: { x: 25, y: 310 } })
+    assert.strictEqual(page.data.selectedChartItem.date, '2026-10-24')
+    assert.strictEqual(page.data.stats.totalMilk, 400)
+
+    // 第二次点击同一柱子：touchstart + 视口偏移 tap 取消选中
+    page.onChartTouch({ type: 'touchstart', touches: [{ x: 10, y: 10 }] })
+    page.onChartTap({ detail: { x: 25, y: 310 } })
+    assert.strictEqual(page.data.selectedChartItem, null)
+    assert.strictEqual(page.data.stats.totalMilk, 1100)
+
+    // 选中后点击画布空白区域恢复全部
+    page.onChartTouch({ type: 'touchstart', touches: [{ x: 40, y: 10 }] })
+    page.onChartTap({ detail: { x: 55, y: 310 } })
+    assert.strictEqual(page.data.selectedChartItem.date, '2026-10-23')
+    page.onChartTouch({ type: 'touchstart', touches: [{ x: 200, y: 10 }] })
+    page.onChartTap({ detail: { x: 215, y: 310 } })
+    assert.strictEqual(page.data.selectedChartItem, null)
+    assert.strictEqual(page.data.displayDailyStats.length, 2)
+
+    // 滑动切换后再松手不应误清选中
+    page.onChartTouch({ type: 'touchstart', touches: [{ x: 10, y: 10 }] })
+    page.onChartTouch({ type: 'touchmove', touches: [{ x: 40, y: 10 }] })
+    page.onChartTap({ detail: { x: 55, y: 310 } })
+    assert.strictEqual(page.data.selectedChartItem.date, '2026-10-23')
+
+    // clearChartSelection 按钮同样可恢复全部
+    page.clearChartSelection()
+    assert.strictEqual(page.data.selectedChartItem, null)
+    assert.strictEqual(page.data.stats.totalMilk, 1100)
+    const template = require('fs').readFileSync(require('path').join(__dirname, '../pages/stats/stats.wxml'), 'utf8')
+    assert.ok(template.includes('bindtap="clearChartSelection"'))
   })
 
   await test('a lost family code clears old records and invalidates the pending result', async () => {

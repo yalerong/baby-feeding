@@ -110,6 +110,58 @@ test('invalid custom vaccine names and doses are rejected without changing the r
   }
 })
 
+test('recalculatePlanned updates only uncompleted auto-planned preset doses and preserves history', async () => {
+  const initial = [
+    { _id: 'hep-1', familyCode: 'A', vaccineName: '乙肝疫苗', category: '一类', dose: 1, plannedDate: '2026-02-24', actualDate: '2026-03-10', status: 'completed', isCustomPlanned: false, note: '已完成' },
+    { _id: 'hep-2', familyCode: 'A', vaccineName: '乙肝疫苗', category: '一类', dose: 2, plannedDate: '2026-03-24', actualDate: '', status: 'planned', isCustomPlanned: false, note: '保留备注' },
+    { _id: 'hep-3', familyCode: 'A', vaccineName: '乙肝疫苗', category: '一类', dose: 3, plannedDate: '2026-09-15', actualDate: '', status: 'planned', isCustomPlanned: true, note: '手动定日期' },
+    { _id: 'bcg-1', familyCode: 'A', vaccineName: '卡介苗', category: '一类', dose: 1, plannedDate: '2026-02-24', actualDate: '', status: 'planned', isCustomPlanned: false, note: '' },
+    { _id: 'custom-1', familyCode: 'A', vaccineName: '自费补充', category: '自定义', dose: 1, plannedDate: '2026-05-01', actualDate: '', status: 'planned', isCustomPlanned: false, note: '自选' }
+  ]
+  const api = world(initial)
+  const schedule = [
+    { vaccineName: '乙肝疫苗', category: '一类', dose: 1, intervalDays: 0, plannedDate: '2026-03-01' },
+    { vaccineName: '乙肝疫苗', category: '一类', dose: 2, intervalDays: 28, plannedDate: '2026-04-01' },
+    { vaccineName: '乙肝疫苗', category: '一类', dose: 3, intervalDays: 60, plannedDate: '2026-09-01' },
+    { vaccineName: '卡介苗', category: '一类', dose: 1, intervalDays: 0, plannedDate: '2026-03-01' },
+    // 已删掉的预设疫苗不应在改生日时被重新插入
+    { vaccineName: '轮状病毒疫苗', category: '二类', dose: 1, intervalDays: 0, plannedDate: '2026-05-01' }
+  ]
+  const result = await api.main({ action: 'recalculatePlanned', familyCode: 'A', records: schedule })
+  assert.strictEqual(result.success, true)
+  assert.strictEqual(result.count, 2)
+  assert.strictEqual(api.rows.size, 5, 'deleted preset doses must not be recreated')
+  assert.strictEqual(api.rows.get('hep-1').plannedDate, '2026-02-24')
+  assert.strictEqual(api.rows.get('hep-1').actualDate, '2026-03-10')
+  assert.strictEqual(api.rows.get('hep-1').status, 'completed')
+  // 第1剂实种于 2026-03-10，间隔 28 天为 2026-04-07，晚于新生日 1 月龄 2026-04-01
+  assert.strictEqual(api.rows.get('hep-2').plannedDate, '2026-04-07')
+  assert.strictEqual(api.rows.get('hep-2').note, '保留备注')
+  assert.strictEqual(api.rows.get('hep-3').plannedDate, '2026-09-15', 'manual plannedDate must stay intact')
+  assert.strictEqual(api.rows.get('bcg-1').plannedDate, '2026-03-01')
+  assert.strictEqual(api.rows.get('custom-1').plannedDate, '2026-05-01', 'custom vaccines must stay intact')
+})
+
+test('recalculatePlanned rejects malformed preset payloads without mutating records', async () => {
+  const original = { _id: 'bcg-1', familyCode: 'A', vaccineName: '卡介苗', category: '一类', dose: 1, plannedDate: '2026-02-24', actualDate: '', status: 'planned', isCustomPlanned: false }
+  for (const bad of [
+    [{ vaccineName: '卡介苗', category: '自定义', dose: 1, plannedDate: '2026-03-01' }],
+    [{ vaccineName: '卡介苗', category: '一类', dose: 1, plannedDate: '2026-02-31' }],
+    [{ vaccineName: '卡介苗', category: '一类', dose: 0, plannedDate: '2026-03-01' }],
+    [{ vaccineName: '卡介苗', category: '一类', dose: 1, intervalDays: -1, plannedDate: '2026-03-01' }],
+    [{ vaccineName: '卡介苗', category: '一类', dose: 1, intervalDays: 'abc', plannedDate: '2026-03-01' }],
+    [
+      { vaccineName: '卡介苗', category: '一类', dose: 1, plannedDate: '2026-03-01' },
+      { vaccineName: '卡介苗', category: '一类', dose: 1, plannedDate: '2026-03-02' }
+    ]
+  ]) {
+    const api = world([original])
+    const result = await api.main({ action: 'recalculatePlanned', familyCode: 'A', records: bad })
+    assert.strictEqual(result.success, false)
+    assert.deepStrictEqual(plain(api.rows.get('bcg-1')), original)
+  }
+})
+
 ;(async () => {
   let failures = 0
   for (const entry of tests) {
