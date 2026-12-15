@@ -89,6 +89,7 @@ module.exports = {
 
 ### 从旧版升级
 
+- 本轮日常体验与菜单联动更新需更新前端并部署 `addRecord`、`updateRecord`、`batchFeeding`、`homeSummary`（含更新后的 `validation.js`）。喂养记录新增通用备注 `note`；首页支持左右翻日、昨日审查直达与 7 天内疫苗轻提醒；辅食录入支持当日计划菜单一键填入；周菜单新增「采购清单」；统计页补充日均饮水与日均辅食。
 - 本轮日常可靠性修复需更新前端并部署 `batchVaccine`、`batchFeeding`、`getStats`、`deleteRecord`、`updateRecord`（后两个目录新增的 `photoCleanup.js` 需一并上传）。修改宝宝生日时疫苗页改为仅重算未接种且非手动调整的预计日期，保留已接种历史和自定义疫苗；删除或编辑去掉的照片改由云函数服务端清理，跨家长删除也能回收云存储。
 - 启用饮水记录前，先部署 `addRecord`、`updateRecord`、`batchFeeding`（包含各自的 `milkValidation.js`）和 `getStats`，再更新前端。旧云函数会忽略饮水量。用 `waterMl` 记录实际喝下的白水毫升数，`total` 仍只计算奶量。旧数据无需迁移。
 - 本轮数据一致性修复需更新前端，并部署 `addRecord`、`updateRecord`、`batchFeeding`、`batchVaccine`、`foodTrial`、`weeklyMenu`、`homeSummary`、`supplement`。`addRecord`、`updateRecord`、`batchFeeding` 目录新增的 `milkValidation.js` 也需一并上传。已有重复菜单或疫苗记录不会自动删除，以保留家长填写的信息。
@@ -155,7 +156,7 @@ module.exports = {
 npm test
 ```
 
-本次更新已通过 **55/55 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表及里程碑。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
+本次更新已通过 **56/56 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表及里程碑。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
 
 页面改动还使用微信自带编译器检查 WXML/WXSS，并以 320px、375px 浏览器预览检查布局；这些检查不替代真机验证。修改云函数后仍需部署对应函数，修改前端后重新编译。
 

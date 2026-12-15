@@ -3,7 +3,7 @@
   <view class="card">
     <view class="form-item">
       <view class="form-label">补录日期</view>
-      <picker mode="date" value="{{date}}" bindchange="bindDateChange">
+      <picker mode="date" value="{{date}}" end="{{today}}" bindchange="bindDateChange">
         <view class="picker-value">{{date}}</view>
       </picker>
     </view>

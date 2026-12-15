@@ -7,4 +7,8 @@ function planKey(familyCode, weekStart) {
   return `menuPlanCache:v2:${encodeURIComponent(familyCode)}:${weekStart}`
 }
 
-module.exports = { draftKey, planKey }
+function shoppingKey(familyCode, weekStart) {
+  return `menuShoppingChecked:v1:${encodeURIComponent(familyCode)}:${weekStart}`
+}
+
+module.exports = { draftKey, planKey, shoppingKey }

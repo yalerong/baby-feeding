@@ -896,3 +896,71 @@
   color: #6B655C;
   font-size: 26rpx;
 }
+
+.shopping-entry {
+  margin-top: -6rpx;
+}
+
+.shopping-scope-bar {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 16rpx;
+}
+
+.shopping-item {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #F4EFE8;
+}
+
+.shopping-item:last-of-type {
+  border-bottom: none;
+}
+
+.shopping-item.checked .shopping-name {
+  color: #AAA39A;
+  text-decoration: line-through;
+}
+
+.shopping-check {
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 38rpx;
+  text-align: center;
+  border-radius: 50%;
+  border: 2rpx solid #C8D8CE;
+  color: #fff;
+  font-size: 24rpx;
+  flex-shrink: 0;
+}
+
+.shopping-item.checked .shopping-check {
+  background: #76C393;
+  border-color: #76C393;
+}
+
+.shopping-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.shopping-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333;
+}
+
+.shopping-dishes {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #8C857A;
+}
+
+.shopping-actions {
+  margin-top: 22rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}

@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
-const { normalizeSolidFood, normalizeImages } = require('./validation.js')
+const { normalizeSolidFood, normalizeImages, normalizeNote } = require('./validation.js')
 const { normalizeMilk, normalizeWaterMl } = require('./milkValidation.js')
 
 exports.main = async (event) => {
@@ -29,6 +29,7 @@ exports.main = async (event) => {
         stool: Boolean(stool),
         stoolDesc: stoolDesc || '',
         ...normalizedSolidFood,
+        note: normalizeNote(event.note),
         images: normalizeImages(images),
         createBy: OPENID || '',
         createTime: db.serverDate()

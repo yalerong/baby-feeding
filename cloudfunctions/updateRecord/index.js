@@ -1,7 +1,7 @@
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
-const { normalizeSolidFood, normalizeImages } = require('./validation.js')
+const { normalizeSolidFood, normalizeImages, normalizeNote } = require('./validation.js')
 const { normalizeMilk, normalizeWaterMl } = require('./milkValidation.js')
 const { deleteFeedingPhotos } = require('./photoCleanup.js')
 
@@ -40,6 +40,7 @@ exports.main = async (event) => {
         stool: Boolean(stool),
         stoolDesc: stoolDesc || '',
         ...normalizedSolidFood,
+        note: event.note === undefined ? (existing.data.note || '') : normalizeNote(event.note),
         // 旧版客户端不带这两个字段：没传（undefined）就保留原值，传了空数组才是真的清空
         solidFoodFoods: solidFoodFoods === undefined && normalizedSolidFood.solidFood
           ? (Array.isArray(existing.data.solidFoodFoods) ? existing.data.solidFoodFoods : [])

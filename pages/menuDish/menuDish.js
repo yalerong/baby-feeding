@@ -39,8 +39,33 @@ Page({
 
   onShow() {
     if (this._detailUnloaded) return
-    if (this._detailHidden || (this._dishContext && !this.isDishContextCurrent(this._dishContext))) {
-      this._detailHidden = false
+    const wasHidden = this._detailHidden
+    this._detailHidden = false
+    if (this._completedSave) {
+      const done = this._completedSave
+      if ((wx.getStorageSync('familyCode') || 'FAMILY') === done.familyCode &&
+          this.data.weekStart === done.weekStart) {
+        this._completedSave = null
+        this.finishSavedDish(done)
+        return
+      }
+      this._completedSave = null
+    }
+    if (this._failedSave) {
+      const failed = this._failedSave
+      this._failedSave = null
+      if ((wx.getStorageSync('familyCode') || 'FAMILY') === failed.familyCode &&
+          this.data.weekStart === failed.weekStart) {
+        wx.showToast({ title: '上次保存失败，请重试', icon: 'none' })
+      }
+    }
+    if (this._saving && this._saveContext &&
+        (wx.getStorageSync('familyCode') || 'FAMILY') === this._saveContext.familyCode &&
+        this.data.weekStart === this._saveContext.weekStart) {
+      wx.showLoading({ title: '保存中...', mask: true })
+      return
+    }
+    if (wasHidden || (this._dishContext && !this.isDishContextCurrent(this._dishContext))) {
       return this.loadDish()
     }
   },
@@ -53,13 +78,34 @@ Page({
       this._navigateTimer = null
     }
     if (this._saving) wx.hideLoading()
-    this._saving = false
-    this._saveContext = null
   },
 
   onUnload() {
     this._detailUnloaded = true
+    this._completedSave = null
+    this._failedSave = null
+    this._saveContext = null
+    this._saving = false
     this.onHide()
+  },
+
+  finishSavedDish(done) {
+    if (this._detailUnloaded || this._detailHidden) return
+    if ((wx.getStorageSync('familyCode') || 'FAMILY') !== done.familyCode || this.data.weekStart !== done.weekStart) return
+    this.setData({ saving: false, canSave: false, savedDocId: done.savedDocId || this.data.savedDocId })
+    if (done.libraryError) {
+      wx.showToast({ title: `菜单已保存，但没进菜谱库：${done.libraryError}`, icon: 'none', duration: 3000 })
+    } else {
+      wx.showToast({ title: '已保存', icon: 'success' })
+    }
+    this._navigateTimer = setTimeout(() => {
+      this._navigateTimer = null
+      if (!this._detailHidden && !this._detailUnloaded &&
+          (wx.getStorageSync('familyCode') || 'FAMILY') === done.familyCode &&
+          this.data.weekStart === done.weekStart) {
+        wx.navigateBack()
+      }
+    }, 700)
   },
 
   isDishContextCurrent(context) {
@@ -106,6 +152,8 @@ Page({
       if (this._saving) wx.hideLoading()
       this._saving = false
       this._saveContext = null
+      this._completedSave = null
+      this._failedSave = null
       this.setData({ plan: null, dish: null, savedDocId: '', ingredientsText: '', stepsText: '', cautionsText: '' })
     }
     this.setData({ validating: true, validationError: '', canSave: false, saving: false })
@@ -278,11 +326,17 @@ Page({
 
     this._saving = true
     this._saveContext = context
+    this._completedSave = null
+    this._failedSave = null
     this._libraryError = ''
     this.setData({ saving: true })
     wx.showLoading({ title: '保存中...', mask: true })
     const familyCode = context.familyCode
-    const isCurrent = () => this._saveContext === context && this.isDishContextCurrent(context)
+    // 保存中切后台不中断两步写入，但切家庭、换周或页面卸载后必须停止。
+    const canContinueSave = () => !this._detailUnloaded && this._saveContext === context &&
+      (wx.getStorageSync('familyCode') || 'FAMILY') === familyCode &&
+      this.data.weekStart === context.weekStart
+    const isVisibleSave = () => canContinueSave() && !this._detailHidden
     const data = {
       ageMonth: plan.ageMonth,
       stage: plan.stage,
@@ -312,44 +366,52 @@ Page({
       name: 'customDish',
       data: { action: 'save', familyCode, _id: dish.libraryId || '', dish: libraryDish }
     }).then(res => {
-      if (!isCurrent()) return
+      if (!canContinueSave()) return
       if (res.result && res.result.success && res.result._id) {
         dish.libraryId = res.result._id
       } else if (res.result && res.result.error) {
         this._libraryError = res.result.error
       }
-    }).catch(err => { if (isCurrent()) console.error(err) })
+    }).catch(err => { if (canContinueSave()) console.error(err) })
 
     return libraryReq.then(() => {
-      if (!isCurrent()) return null
+      if (!canContinueSave()) return null
       return wx.cloud.callFunction({ name: 'weeklyMenu', data: { action: 'save', familyCode, weekStart: context.weekStart, data } })
     }).then(res => {
-      if (!res || !isCurrent()) return
-      wx.hideLoading()
+      if (!res || !canContinueSave()) return
       if (!res.result || !res.result.success) {
         throw new Error(res.result && res.result.error)
       }
       wx.removeStorageSync(menuStorage.draftKey(familyCode, context.weekStart))
       wx.removeStorageSync(menuStorage.planKey(familyCode, context.weekStart))
-      this._saving = false
-      this._saveContext = null
-      this.setData({ saving: false, canSave: false, savedDocId: res.result._id || this.data.savedDocId })
-      if (this._libraryError) {
-        wx.showToast({ title: `菜单已保存，但没进菜谱库：${this._libraryError}`, icon: 'none', duration: 3000 })
-        this._libraryError = ''
-      } else {
-        wx.showToast({ title: '已保存', icon: 'success' })
+      const done = {
+        familyCode,
+        weekStart: context.weekStart,
+        savedDocId: res.result._id || this.data.savedDocId,
+        libraryError: this._libraryError
       }
-      this._navigateTimer = setTimeout(() => {
-        if (this.isDishContextCurrent(context)) wx.navigateBack()
-      }, 700)
-    }).catch(err => {
-      if (!isCurrent()) return
-      wx.hideLoading()
+      const visible = isVisibleSave()
+      this._libraryError = ''
       this._saving = false
       this._saveContext = null
-      this.setData({ saving: false })
+      if (!visible) {
+        this._completedSave = done
+        return
+      }
+      wx.hideLoading()
+      this.finishSavedDish(done)
+    }).catch(err => {
+      if (!canContinueSave()) return
+      const visible = isVisibleSave()
+      this._saving = false
+      this._saveContext = null
       console.error(err)
+      if (!visible) {
+        this._failedSave = { familyCode, weekStart: context.weekStart }
+        return
+      }
+      wx.hideLoading()
+      this.setData({ saving: false })
       wx.showToast({ title: '保存失败，请检查 weekly_menus 集合', icon: 'none' })
     })
   }

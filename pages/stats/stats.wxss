@@ -300,6 +300,12 @@
   gap: 12rpx;
 }
 
+.avg-row-extra {
+  margin-top: 14rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx dashed #EFECE6;
+}
+
 .avg-item {
   flex: 1;
   display: flex;
