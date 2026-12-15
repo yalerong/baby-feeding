@@ -11,6 +11,7 @@ const statusDescriptions = {
 Page({
   data: {
     ageText: '', ageMonths: null, selectedMonth: 6,
+    monthTabs: milestones.SUPPORTED_MONTHS.map(month => ({ month, label: `${month}个月`, isCurrent: false })),
     groups: [], total: 0, recordedCount: 0, stageHint: '', activities: [],
     expandedGroups: { social: true },
     loading: true, refreshing: false, hasSnapshot: false, loadError: false, saving: false,
@@ -114,12 +115,20 @@ Page({
       group.recordedCount = group.items.filter(item => item.status).length
       group.icon = groupIcons[group.id]
     })
+    const currentRefMonth = (ageMonths !== null && ageMonths >= 6 && ageMonths < 30)
+      ? milestones.getReferenceMonth(ageMonths)
+      : null
+    const monthTabs = milestones.SUPPORTED_MONTHS.map(month => ({
+      month,
+      label: month === 24 ? '24个月(2岁)' : `${month}个月`,
+      isCurrent: currentRefMonth === month
+    }))
     let stageHint = `按${selectedMonth}个月清单，留意日常互动中的小变化。`
-    if (ageMonths === null) stageHint = '请先在首页设置宝宝生日；目前可手动查看6、9、12个月清单。'
+    if (ageMonths === null) stageHint = '请先在首页设置宝宝生日；目前可手动查看 6–24 个月清单。'
     else if (ageMonths < selectedMonth) stageHint = `下一阶段预览：先了解就好，无需提前完成${selectedMonth}个月清单。`
-    else if (ageMonths >= 15) stageHint = '这里收录的是6、9、12个月历史参考，请结合当前月龄继续进行儿保随访。'
+    else if (ageMonths >= 30) stageHint = '这里收录的是 6–24 个月历史参考，请结合当前月龄继续进行儿保随访。'
     this.setData({
-      ...checklist, stageHint,
+      ...checklist, stageHint, monthTabs,
       activities: milestones.getActivities(ageMonths, selectedMonth, this._records)
     })
   },

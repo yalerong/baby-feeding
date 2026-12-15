@@ -7,14 +7,20 @@ const dateUtil = require('../utils/date.js')
 const six = milestones.buildChecklist(6, [])
 const nine = milestones.buildChecklist(9, [])
 const twelve = milestones.buildChecklist(12, [])
+const fifteen = milestones.buildChecklist(15, [])
+const eighteen = milestones.buildChecklist(18, [])
+const twentyFour = milestones.buildChecklist(24, [])
 assert.strictEqual(six.total, 12)
 assert.strictEqual(nine.total, 13)
 assert.strictEqual(twelve.total, 10)
-const allItems = six.groups.concat(nine.groups, twelve.groups).flatMap(group => group.items)
-assert.strictEqual(new Set(allItems.map(item => item.id)).size, 35)
+assert.strictEqual(fifteen.total, 13)
+assert.strictEqual(eighteen.total, 15)
+assert.strictEqual(twentyFour.total, 13)
+const allItems = [six, nine, twelve, fifteen, eighteen, twentyFour].flatMap(stage => stage.groups.flatMap(group => group.items))
+assert.strictEqual(new Set(allItems.map(item => item.id)).size, 76)
 assert.ok(allItems.every(item => item.status === '' && item.statusLabel === '未记录'))
 assert.strictEqual(six.recordedCount, 0)
-console.log('ok - CDC six/nine/twelve month checklists contain 35 unique items with no prefilled observations')
+console.log('ok - CDC 6/9/12/15/18/24 month checklists contain 76 unique items with no prefilled observations')
 
 const observed = milestones.buildChecklist(6, [
   { milestoneId: '6-cognitive-2', status: 'yes', observedDate: '2026-10-14', note: '主动抓摇铃' },
@@ -36,8 +42,11 @@ assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-
 assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2026-11-24')), 9)
 assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2027-02-23')), 9)
 assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2027-02-24')), 12)
+assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2027-05-24')), 15)
+assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2027-08-24')), 18)
+assert.strictEqual(milestones.getReferenceMonth(dateUtil.monthsBetween('2026-02-24', '2028-02-24')), 24)
 assert.strictEqual(milestones.getReferenceMonth(null), 6)
-console.log('ok - current checklist switches at nine and twelve completed months')
+console.log('ok - current checklist switches at 9, 12, 15, 18 and 24 completed months')
 
 assert.deepStrictEqual(milestones.getActivities(7, 9, []), [])
 assert.deepStrictEqual(milestones.getActivities(7, 12, []), [])
@@ -57,6 +66,10 @@ assert.match(activities[0].reason, /不确定/)
 assert.ok(milestones.getActivities(9, 9, []).every(activity => activity.milestoneId.startsWith('9-')))
 assert.strictEqual(milestones.getActivities(12, 12, []).length, 2)
 assert.ok(milestones.getActivities(14, 12, []).every(activity => activity.milestoneId.startsWith('12-')))
+assert.ok(milestones.getActivities(15, 15, []).every(activity => activity.milestoneId.startsWith('15-')))
+assert.ok(milestones.getActivities(18, 18, []).every(activity => activity.milestoneId.startsWith('18-')))
+assert.ok(milestones.getActivities(24, 24, []).every(activity => activity.milestoneId.startsWith('24-')))
+assert.deepStrictEqual(milestones.getActivities(30, 24, []), [])
 console.log('ok - activity matching responds to observations and never recommends next-stage play during a preview')
 
 const summary = milestones.buildObservationSummary(6, [
@@ -72,6 +85,10 @@ console.log('ok - care-visit summaries preserve uncertainty, missing observation
 
 assert.strictEqual(milestones.getSourceUrl(12), 'https://www.cdc.gov/act-early/digital-online-checklist/1-year.html')
 assert.strictEqual(milestones.getSourceUrl(12, 'activities'), 'https://www.cdc.gov/act-early/milestones/1-year.html')
+assert.strictEqual(milestones.getSourceUrl(15), 'https://www.cdc.gov/act-early/digital-online-checklist/15-months.html')
+assert.strictEqual(milestones.getSourceUrl(18), 'https://www.cdc.gov/act-early/digital-online-checklist/18-months.html')
+assert.strictEqual(milestones.getSourceUrl(24), 'https://www.cdc.gov/act-early/digital-online-checklist/2-years.html')
+assert.strictEqual(milestones.getSourceUrl(24, 'activities'), 'https://www.cdc.gov/act-early/milestones/2-years.html')
 const twelveSummary = milestones.buildObservationSummary(12, [
   { milestoneId: '12-language-2', status: 'yes', note: '会看着妈妈叫妈妈', observedDate: '2027-02-24' }
 ], { today: '2027-02-24', ageText: '1岁', stageHint: '当前参考12个月' })

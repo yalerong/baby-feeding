@@ -14,7 +14,17 @@ near(standards.valueAtPercentile('weight', 'boy', 12, 97), 11.8, 0.15)
 near(standards.valueAtPercentile('weight', 'girl', 12, 50), 8.9, 0.15)
 near(standards.valueAtPercentile('height', 'boy', 12, 50), 75.7, 0.15)
 near(standards.valueAtPercentile('height', 'girl', 12, 3), 69.2, 0.15)
-console.log('ok - percentile values match the official WHO table at 12 months')
+// 头围（WHO 2006）：男宝出生 34.5cm、12 月 46.1cm、60 月 50.7cm；女宝 12 月 44.9cm
+near(standards.valueAtPercentile('head', 'boy', 0, 50), 34.5, 0.1)
+near(standards.valueAtPercentile('head', 'boy', 12, 50), 46.1, 0.1)
+near(standards.valueAtPercentile('head', 'boy', 12, 3), 43.6, 0.2)
+near(standards.valueAtPercentile('head', 'boy', 12, 97), 48.5, 0.2)
+near(standards.valueAtPercentile('head', 'boy', 60, 50), 50.7, 0.1)
+near(standards.valueAtPercentile('head', 'girl', 12, 50), 44.9, 0.1)
+const headBand = standards.bandSeries('head', 'boy', 0, 60)
+assert.strictEqual(headBand.length, 61)
+headBand.forEach(row => assert.ok(row.p3 < row.p50 && row.p50 < row.p97))
+console.log('ok - percentile values match the official WHO table at 12 months (weight, height, head)')
 
 // 中位值反查应当回到第 50 百分位
 const medianBoy = standards.valueAtPercentile('weight', 'boy', 8, 50)

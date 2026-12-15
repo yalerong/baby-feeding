@@ -93,7 +93,8 @@ async function run() {
   for (const invalid of [
     { familyCode: '' }, { familyCode: '  ' }, { familyCode: {} },
     { milestoneId: '9-motor-5' }, { milestoneId: '6-social-4' }, { milestoneId: '12-social-2' },
-    { milestoneId: '12-motor-5' }, { milestoneId: '15-social-1' },
+    { milestoneId: '12-motor-5' }, { milestoneId: '15-social-6' }, { milestoneId: '18-motor-7' },
+    { milestoneId: '24-social-3' }, { milestoneId: '30-social-1' },
     { status: 'passed' }, { status: '' },
     { observedDate: '2026-02-30' }, { observedDate: '2999-01-01' }, { observedDate: '2026-1-01' },
     { note: 'a'.repeat(301) }, { note: {} }, { action: 'remove' }
@@ -106,8 +107,8 @@ async function run() {
       assert.strictEqual((await world.main({ ...baseRecord, milestoneId: item.id })).success, true, item.id)
     }
   }
-  assert.strictEqual((await world.main({ action: 'list', familyCode: 'FAM' })).data.length, 35)
-  console.log('ok - server accepts all 35 catalog ids and rejects invalid statuses, dates, notes and out-of-catalog ids')
+  assert.strictEqual((await world.main({ action: 'list', familyCode: 'FAM' })).data.length, 76)
+  console.log('ok - server accepts all 76 catalog ids and rejects invalid statuses, dates, notes and out-of-catalog ids')
 
   const fresh = makeWorld()
   let page = fresh.newPage()

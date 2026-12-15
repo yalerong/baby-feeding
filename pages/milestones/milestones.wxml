@@ -9,17 +9,15 @@
   </view>
 
   <view class="month-tabs">
-    <button class="month-tab {{selectedMonth === 6 ? 'active' : ''}}" data-month="6" bindtap="selectMonth">
-      <view class="month-label">6个月</view>
-      <view class="month-caption">{{ageMonths !== null && ageMonths >= 6 && ageMonths < 9 ? '当前参考' : '观察清单'}}</view>
-    </button>
-    <button class="month-tab {{selectedMonth === 9 ? 'active' : ''}}" data-month="9" bindtap="selectMonth">
-      <view class="month-label">9个月</view>
-      <view class="month-caption">{{ageMonths !== null && ageMonths >= 9 && ageMonths < 12 ? '当前参考' : '观察清单'}}</view>
-    </button>
-    <button class="month-tab {{selectedMonth === 12 ? 'active' : ''}}" data-month="12" bindtap="selectMonth">
-      <view class="month-label">12个月</view>
-      <view class="month-caption">{{ageMonths !== null && ageMonths >= 12 && ageMonths < 15 ? '当前参考' : '观察清单'}}</view>
+    <button
+      wx:for="{{monthTabs}}"
+      wx:key="month"
+      class="month-tab {{selectedMonth === item.month ? 'active' : ''}}"
+      data-month="{{item.month}}"
+      bindtap="selectMonth"
+    >
+      <view class="month-label">{{item.label}}</view>
+      <view class="month-caption">{{item.isCurrent ? '当前参考' : '观察清单'}}</view>
     </button>
   </view>
   <view class="stage-hint">{{stageHint}}</view>

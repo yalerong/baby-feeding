@@ -3,6 +3,7 @@ const { withChartCanvas } = require('../../utils/chartCanvas.js')
 const dateUtil = require('../../utils/date.js')
 const growthStandards = require('../../utils/growthStandards.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
+const checkupSummary = require('../../utils/checkupSummary.js')
 
 function fetchGrowthRecords(familyCode) {
   const db = wx.cloud.database()
@@ -29,11 +30,14 @@ Page({
     viewMode: 'weight',
     weightOverflowCount: 0,
     weightOverflowMax: 0,
-    latest: { weight: '-', height: '-', weightDiff: '-', heightDiff: '-' },
+    weightOverflowCeiling: 20,
+    latest: { weight: '-', height: '-', head: '-', weightDiff: '-', heightDiff: '-', headDiff: '-' },
     babyBirthDate: '',
     weightPercentile: '-',
     heightPercentile: '-',
+    headPercentile: '-',
     chartRecordCount: 0,
+    exportingSummary: false,
     canvasHeight: 300,
     pixelRatio: 1
   },
@@ -54,7 +58,7 @@ Page({
     this._growthVisible = true
     this._growthContextKey = key
     this._growthContext = { familyCode, birthDate, key, watchVersion: 0, fallbackStarted: false }
-    this.setData({ babyBirthDate: birthDate })
+    this.setData({ babyBirthDate: birthDate, exportingSummary: false })
     if (changedContext) {
       this._growthSignature = ''
       this._growthVisibleCount = 20
@@ -67,6 +71,10 @@ Page({
 
   onHide() {
     this._growthVisible = false
+    if (this._exportToken) {
+      this._exportToken = null
+      if (typeof wx.hideLoading === 'function') wx.hideLoading()
+    }
     this.stopGrowthSync()
     this._growthContext = null
   },
@@ -106,18 +114,38 @@ Page({
       })
   },
 
+  computeWeightAxis(records) {
+    const birth = this.data.babyBirthDate
+    const useBand = Boolean(birth)
+    const data = (records || [])
+      .filter(d => d && d.weight > 0)
+      .map(d => ({ ...d, age: useBand ? dateUtil.ageInMonths(birth, d.date) : null }))
+      .filter(d => !useBand || (d.age !== null && d.age >= 0))
+    if (!useBand || data.length === 0) return { data, yMax: 20 }
+    const maxAge = Math.max(...data.map(d => d.age))
+    const xLimit = Math.max(12, Math.ceil(maxAge))
+    const xTick = xLimit <= 12 ? 3 : xLimit <= 24 ? 6 : xLimit <= 60 ? 12 : this.niceTick(xLimit / 4)
+    const xMax = Math.ceil(xLimit / xTick) * xTick
+    const band = growthStandards.bandSeries('weight', 'boy', 0, Math.min(growthStandards.MAX_MONTH, xMax))
+    const bandTop = band.length ? Math.max(...band.map(row => row.p97)) : 0
+    const yMax = Math.max(20, Math.ceil((bandTop + 1) / 5) * 5)
+    return { data, yMax }
+  },
+
   renderRecords(records) {
-    const signature = JSON.stringify([this.data.babyBirthDate, records.map(row => [row._id, row.date, row.weight, row.height, row.note])])
+    const signature = JSON.stringify([this.data.babyBirthDate, records.map(row => [row._id, row.date, row.weight, row.height, row.head, row.note])])
     if (this._growthSignature === signature) return false
     this._growthSignature = signature
     this._growthRecords = records
     this.calculateLatest(records)
-    const overflow = records.filter(record => record.weight > 20)
+    const { data: weightRows, yMax: weightCeiling } = this.computeWeightAxis(records)
+    const overflow = weightRows.filter(record => record.weight > weightCeiling)
     this.setData({
       records: records.slice(0, this._growthVisibleCount || 20),
       recordCount: records.length,
       weightOverflowCount: overflow.length,
-      weightOverflowMax: overflow.length ? Math.max(...overflow.map(record => record.weight)) : 0
+      weightOverflowMax: overflow.length ? Math.max(...overflow.map(record => record.weight)) : 0,
+      weightOverflowCeiling: weightCeiling
     }, () => {
       if (this._growthVisible !== false) this.drawChart(records)
     })
@@ -189,9 +217,10 @@ Page({
   calculateLatest(records) {
     if (records.length === 0) {
       this.setData({
-        latest: { weight: '-', height: '-', weightDiff: '-', heightDiff: '-' },
+        latest: { weight: '-', height: '-', head: '-', weightDiff: '-', heightDiff: '-', headDiff: '-' },
         weightPercentile: '-',
-        heightPercentile: '-'
+        heightPercentile: '-',
+        headPercentile: '-'
       })
       return
     }
@@ -199,16 +228,21 @@ Page({
     const prevWeight = latestWeight ? records.slice(records.indexOf(latestWeight) + 1).find(r => r.weight > 0) : null
     const latestHeight = records.find(r => r.height > 0)
     const prevHeight = latestHeight ? records.slice(records.indexOf(latestHeight) + 1).find(r => r.height > 0) : null
+    const latestHead = records.find(r => r.head > 0)
+    const prevHead = latestHead ? records.slice(records.indexOf(latestHead) + 1).find(r => r.head > 0) : null
 
     this.setData({
       latest: {
         weight: latestWeight ? latestWeight.weight : '-',
         height: latestHeight ? latestHeight.height : '-',
+        head: latestHead ? latestHead.head : '-',
         weightDiff: (latestWeight && prevWeight) ? (latestWeight.weight - prevWeight.weight).toFixed(2) : '-',
-        heightDiff: (latestHeight && prevHeight) ? (latestHeight.height - prevHeight.height).toFixed(1) : '-'
+        heightDiff: (latestHeight && prevHeight) ? (latestHeight.height - prevHeight.height).toFixed(1) : '-',
+        headDiff: (latestHead && prevHead) ? (latestHead.head - prevHead.head).toFixed(1) : '-'
       },
       weightPercentile: this.percentileFor('weight', latestWeight),
-      heightPercentile: this.percentileFor('height', latestHeight)
+      heightPercentile: this.percentileFor('height', latestHeight),
+      headPercentile: this.percentileFor('head', latestHead)
     })
   },
 
@@ -218,7 +252,8 @@ Page({
     if (!birth || !record) return '-'
     const age = dateUtil.ageInMonths(birth, record.date)
     if (age === null || age < 0) return '-'
-    const value = growthStandards.percentileOf(measure, 'boy', age, measure === 'weight' ? record.weight : record.height)
+    const raw = measure === 'weight' ? record.weight : measure === 'head' ? record.head : record.height
+    const value = growthStandards.percentileOf(measure, 'boy', age, raw)
     return value === null ? '-' : String(Math.round(value))
   },
 
@@ -237,13 +272,15 @@ Page({
 
   drawChart(records) {
     if (!records || this._growthVisible === false) return
-    const isWeight = this.data.viewMode === 'weight'
-    const measure = isWeight ? 'weight' : 'height'
+    const mode = this.data.viewMode
+    const isWeight = mode === 'weight'
+    const isHead = mode === 'head'
+    const measure = isWeight ? 'weight' : isHead ? 'head' : 'height'
     const birth = this.data.babyBirthDate
     const useBand = Boolean(birth)
 
     const data = records
-      .filter(d => isWeight ? d.weight > 0 : d.height > 0)
+      .filter(d => d && d[measure] > 0)
       .map(d => ({ ...d, age: useBand ? dateUtil.ageInMonths(birth, d.date) : null }))
       .filter(d => !useBand || (d.age !== null && d.age >= 0))
     data.sort(useBand
@@ -264,12 +301,17 @@ Page({
       : []
     const bandP3 = band.map(row => row.p3)
     const bandP97 = band.map(row => row.p97)
-    const values = data.map(d => isWeight ? d.weight : d.height)
+    const values = data.map(d => d[measure])
     const rangeValues = values.concat(bandP3, bandP97)
     const minVal = Math.min(...rangeValues)
     const maxVal = Math.max(...rangeValues)
     const valRange = maxVal - minVal || 1
     const bandTop = bandP97.length ? Math.max(...bandP97) : 0
+    const palette = isWeight
+      ? { stroke: '#2E8753', bandFill: 'rgba(118, 195, 147, 0.12)', bandStroke: 'rgba(118, 195, 147, 0.65)', axisLabel: '体重（kg）' }
+      : isHead
+        ? { stroke: '#C96E24', bandFill: 'rgba(218, 138, 66, 0.12)', bandStroke: 'rgba(218, 138, 66, 0.65)', axisLabel: '头围（cm）' }
+        : { stroke: '#2D72BF', bandFill: 'rgba(125, 187, 232, 0.12)', bandStroke: 'rgba(125, 187, 232, 0.65)', axisLabel: '身高（cm）' }
 
     withChartCanvas('#growthCanvas', this.data.pixelRatio, (ctx, width, height) => {
       if (this._growthVisible === false) return
@@ -333,7 +375,7 @@ Page({
           ctx.lineTo(xOfMonth(band[index].month), yOf(band[index].p97))
         }
         ctx.closePath()
-        ctx.fillStyle = isWeight ? 'rgba(118, 195, 147, 0.12)' : 'rgba(125, 187, 232, 0.12)'
+        ctx.fillStyle = palette.bandFill
         ctx.fill()
 
         for (const key of ['p3', 'p97', 'p50']) {
@@ -345,7 +387,7 @@ Page({
             else ctx.lineTo(x, y)
           })
           if (ctx.setLineDash) ctx.setLineDash(key === 'p50' ? [5, 5] : [])
-          ctx.strokeStyle = isWeight ? 'rgba(118, 195, 147, 0.65)' : 'rgba(125, 187, 232, 0.65)'
+          ctx.strokeStyle = palette.bandStroke
           ctx.lineWidth = key === 'p50' ? 1.5 : 1
           ctx.stroke()
         }
@@ -361,12 +403,12 @@ Page({
         : (count > 1 ? padding.left + index * xStep : xCenter)
 
       ctx.beginPath()
-      ctx.strokeStyle = isWeight ? '#2E8753' : '#2D72BF'
+      ctx.strokeStyle = palette.stroke
       ctx.lineWidth = 2.5
       ctx.lineJoin = 'round'
       ctx.lineCap = 'round'
       data.forEach((d, i) => {
-        const val = isWeight ? Math.min(d.weight, yMax) : d.height
+        const val = isWeight ? Math.min(d.weight, yMax) : d[measure]
         const x = xForIndex(i)
         const y = yOf(val)
         // 仅一次测量时画短横线，避免无圆点后看不见，也不虚构一段趋势。
@@ -384,7 +426,7 @@ Page({
 
       // 只保留超出纵轴范围的三角提示，普通测量不再画圆点。
       data.forEach((d, i) => {
-        const val = isWeight ? Math.min(d.weight, yMax) : d.height
+        const val = isWeight ? Math.min(d.weight, yMax) : d[measure]
         const x = xForIndex(i)
         const y = yOf(val)
 
@@ -416,7 +458,7 @@ Page({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'top'
       ctx.font = '11px sans-serif'
-      ctx.fillText(isWeight ? '体重（kg）' : '身高（cm）', padding.left, 4)
+      ctx.fillText(palette.axisLabel, padding.left, 4)
       ctx.textAlign = 'right'
       ctx.textBaseline = 'bottom'
       ctx.fillText(useBand ? '月龄（月）' : '测量日期', width - padding.right, height - 4)
@@ -447,5 +489,74 @@ Page({
   goEdit(e) {
     const id = e.currentTarget.dataset.id
     wx.navigateTo({ url: '/pages/growthEdit/growthEdit?id=' + id })
+  },
+
+  copyCheckupSummary() {
+    if (this._exportToken) return
+    const context = this._growthContext
+    if (!this.isGrowthContextCurrent(context)) return
+    const token = {}
+    this._exportToken = token
+    this.setData({ exportingSummary: true })
+    if (typeof wx.showLoading === 'function') wx.showLoading({ title: '整理儿保摘要...', mask: true })
+
+    const today = dateUtil.todayStr()
+    const familyCode = context.familyCode
+    const callSafe = (label, req, pick) => wx.cloud.callFunction(req)
+      .then(res => {
+        if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'failed')
+        return { ok: true, value: pick(res.result) }
+      })
+      .catch(err => {
+        console.error(err)
+        return { ok: false, label }
+      })
+
+    const growthPromise = Array.isArray(this._growthRecords)
+      ? Promise.resolve({ ok: true, value: this._growthRecords })
+      : fetchGrowthRecords(familyCode)
+        .then(rows => ({ ok: true, value: rows }))
+        .catch(err => { console.error(err); return { ok: false, label: '体格发育' } })
+
+    return Promise.all([
+      growthPromise,
+      callSafe('近7天喂养', { name: 'getStats', data: { familyCode, range: '7d' } }, r => ({ dailyStats: r.dailyStats || [] })),
+      callSafe('辅食试吃', { name: 'foodTrial', data: { action: 'list', familyCode } }, r => r.data || []),
+      callSafe('疫苗记录', { name: 'batchVaccine', data: { action: 'list', familyCode } }, r => r.data || []),
+      callSafe('发育里程碑', { name: 'milestoneRecord', data: { action: 'list', familyCode } }, r => r.data || []),
+      callSafe('发热用药', { name: 'healthRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6) } }, r => r.data || [])
+    ]).then(([growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes]) => {
+      if (this._exportToken === token) this._exportToken = null
+      if (!this.isGrowthContextCurrent(context)) return
+      if (typeof wx.hideLoading === 'function') wx.hideLoading()
+      this.setData({ exportingSummary: false })
+      const unavailableSections = [growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes]
+        .filter(item => !item.ok)
+        .map(item => item.label)
+      const text = checkupSummary.buildPediatricCheckupSummary({
+        babyBirthDate: context.birthDate,
+        today,
+        growthRecords: growthRes.ok ? growthRes.value : (this._growthRecords || this.data.records || []),
+        stats7d: statsRes.ok ? statsRes.value : null,
+        foodTrials: trialsRes.ok ? trialsRes.value : null,
+        vaccines: vaccinesRes.ok ? vaccinesRes.value : null,
+        milestoneRecords: milestonesRes.ok ? milestonesRes.value : null,
+        healthRecords: healthRes.ok ? healthRes.value : null,
+        unavailableSections
+      })
+      wx.setClipboardData({
+        data: text,
+        success: () => {
+          wx.showToast({ title: '已复制儿保综合摘要', icon: 'none' })
+        }
+      })
+    }).catch(err => {
+      if (this._exportToken === token) this._exportToken = null
+      console.error(err)
+      if (!this.isGrowthContextCurrent(context)) return
+      if (typeof wx.hideLoading === 'function') wx.hideLoading()
+      this.setData({ exportingSummary: false })
+      wx.showToast({ title: '摘要整理失败，请稍后重试', icon: 'none' })
+    })
   }
 })

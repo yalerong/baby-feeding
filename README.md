@@ -12,8 +12,8 @@
 | --- | --- |
 | 今日记录 | 奶粉、饮水、大便、辅食和照片，支持快速录入、编辑、删除和批量补录，保留历史母乳记录 |
 | 喂养回顾 | 近距离喂养提醒、昨日记录审查，按近期记录分别计算白天和夜间间隔参考 |
-| 生长曲线 | 身高、体重、变化值和百分位；固定使用 WHO 男宝标准，历史记录可分批展开 |
-| 发育里程碑 | 6、9、12 个月 CDC 观察清单，记录观察结果、日期与备注，提供陪玩建议和儿保沟通摘要 |
+| 生长曲线 | 身高、体重、头围、变化值和 WHO 百分位（男宝 0–5 岁），历史记录可分批展开，支持「去儿保」综合摘要一键复制 |
+| 发育里程碑 | 6、9、12、15、18、24 个月 CDC 观察清单（共 76 项），记录观察结果、日期与备注，提供陪玩建议和儿保沟通摘要 |
 | 辅食菜单 | 按月龄生成周/月安排，替换菜品，自定义菜与家庭菜谱库，排除已标记的过敏食材 |
 | 食物解锁 | 严格/宽松两种试吃模式，手动解锁、撤销打卡、异常备注，与辅食记录联动 |
 | 喂养统计 | 7、14、30、90 天及全部记录，按日和按月查看奶量、饮水量及历史母乳占比 |
@@ -25,9 +25,10 @@
 ### 生长与观察
 
 - WHO 曲线固定为男宝 0–5 岁参考标准。宝宝记录用无圆点的实线，P50 用虚线，P3–P97 用浅色参考带；横轴按真实月龄排列，单位与刻度分开显示。
-- 最新身高、体重可显示「约第 N 百分位」。只有一次测量时显示短横线，不虚构趋势；完整历史始终参与曲线和最近摘要计算，列表先显示 20 条并可继续展开。
-- 体重轴默认 0–20 kg、每 5 kg 一个刻度，参考带超出时适当扩展。超出当前纵轴的记录用顶部三角提示，原始数值仍保留在历史中。
-- 里程碑从「生长 → 发育里程碑」进入，分四个领域记录「已观察到 / 还没观察到 / 不确定」。目前收录 6、9、12 个月三个节点；7–8 个月默认回顾 6 个月清单，可手动预览后续节点。
+- 最新身高、体重、头围可显示「约第 N 百分位」。只有一次测量时显示短横线，不虚构趋势；完整历史始终参与曲线和最近摘要计算，列表先显示 20 条并可继续展开。
+- 体重轴默认 0–20 kg、每 5 kg 一个刻度，参考带超出时适当扩展；超限提示与动态纵轴上限保持一致。超出当前纵轴的记录用顶部三角提示，原始数值仍保留在历史中。
+- 里程碑从「生长 → 发育里程碑」进入，分四个领域记录「已观察到 / 还没观察到 / 不确定」。现已收录 6、9、12、15、18、24 个月六个节点，按宝宝月龄自动切到当前参考阶段，可手动预览后续节点。
+- 生长页新增「去儿保 · 一键复制综合摘要」，自动聚合最新身高/体重/头围及 WHO 百分位、近 7 天喂养与排便、辅食解锁与疑似过敏、疫苗状态、当前阶段里程碑和近 7 天发热用药记录，便于儿保就诊时直接沟通。
 
 ### 喂养与试吃
 
@@ -92,6 +93,7 @@ module.exports = {
 
 ### 从旧版升级
 
+- 本轮儿保、生长与备份更新需更新前端并部署更新后的 `growthRecord` 与 `milestoneRecord`。生长记录新增可选头围（cm）与 WHO 0–5 岁头围曲线、修复动态体重纵轴溢出提示、新增「去儿保综合摘要」一键复制；发育里程碑扩展至 6/9/12/15/18/24 个月；仓库新增离线数据备份导出脚本 `scripts/exportBackup.js`。
 - 本轮发热用药与睡眠追踪更新需更新前端并部署新增云函数 `healthRecord`、`sleepRecord` 以及更新后的 `homeSummary`。首次写入时会自动按需创建 `health_records` 与 `sleep_records` 集合（建议权限设为「仅管理端可读写」）。首页底部新增「发热用药」「睡眠小睡」入口，近 24 小时有发热或用药时首页顶部会自动展示提醒横幅。
 - 本轮日常体验与菜单联动更新需更新前端并部署 `addRecord`、`updateRecord`、`batchFeeding`、`homeSummary`（含更新后的 `validation.js`）。喂养记录新增通用备注 `note`；首页支持左右翻日、昨日审查直达与 7 天内疫苗轻提醒；辅食录入支持当日计划菜单一键填入；周菜单新增「采购清单」；统计页补充日均饮水与日均辅食。
 - 本轮日常可靠性修复需更新前端并部署 `batchVaccine`、`batchFeeding`、`getStats`、`deleteRecord`、`updateRecord`（后两个目录新增的 `photoCleanup.js` 需一并上传）。修改宝宝生日时疫苗页改为仅重算未接种且非手动调整的预计日期，保留已接种历史和自定义疫苗；删除或编辑去掉的照片改由云函数服务端清理，跨家长删除也能回收云存储。
@@ -115,7 +117,7 @@ module.exports = {
 | `weekly_menus` | 家庭周菜单 |
 | `custom_dishes` | 家庭菜谱库（家长自己写的菜，跨周复用） |
 | `families` | 家庭级设置（`trialMode` 试吃模式）；未建时 foodTrial 按严格模式运行，切换模式时会自动创建文档 |
-| `growth_records` | 身高、体重记录 |
+| `growth_records` | 身高、体重、头围记录 |
 | `milestone_records` | 家庭共享的发育里程碑观察结果、日期与备注（首次使用自动建集合） |
 | `vaccine_records` | 疫苗计划与接种记录 |
 | `health_records` | 体温、用药与伴随症状记录（首次写入自动建集合） |
@@ -145,7 +147,7 @@ module.exports = {
 
 ## 数据与隐私
 
-发育里程碑清单参考 [CDC 6个月清单](https://www.cdc.gov/act-early/digital-online-checklist/6-months.html)、[9个月清单](https://www.cdc.gov/act-early/digital-online-checklist/9-months.html) 与 [12个月清单](https://www.cdc.gov/act-early/digital-online-checklist/1-year.html)，中文内容核对于2026-10-14。清单用于日常观察和儿保沟通，不能替代专业发育筛查；「已记录」只是记录数量，不是能力评分。每项保存最新一条观察，可修改日期和备注；不会自动勾选聊天中提到的能力，也不会虚构首次达成日期。家人下次进入页面或下拉刷新时读取共享结果，同一项同时修改时以后保存的内容为准。陪玩建议只按当前月龄和观察状态匹配，尚未接入大模型，不分析备注。产品调研、来源与取舍见 [里程碑调研记录](docs/milestone-research.md)。
+发育里程碑清单参考 [CDC 6个月](https://www.cdc.gov/act-early/digital-online-checklist/6-months.html)、[9个月](https://www.cdc.gov/act-early/digital-online-checklist/9-months.html)、[12个月](https://www.cdc.gov/act-early/digital-online-checklist/1-year.html)、[15个月](https://www.cdc.gov/act-early/digital-online-checklist/15-months.html)、[18个月](https://www.cdc.gov/act-early/digital-online-checklist/18-months.html) 与 [24个月（2岁）](https://www.cdc.gov/act-early/digital-online-checklist/2-years.html) 清单。清单用于日常观察和儿保沟通，不能替代专业发育筛查；「已记录」只是记录数量，不是能力评分。每项保存最新一条观察，可修改日期和备注；不会自动勾选聊天中提到的能力，也不会虚构首次达成日期。家人下次进入页面或下拉刷新时读取共享结果，同一项同时修改时以后保存的内容为准。陪玩建议只按当前月龄和观察状态匹配，尚未接入大模型，不分析备注。产品调研、来源与取舍见 [里程碑调研记录](docs/milestone-research.md)。
 
 新增功能需部署 `cloudfunctions/milestoneRecord`（沿用项目已有的 `wx-server-sdk`），然后重新编译小程序。集合只需云函数访问，建议在云开发控制台将 `milestone_records` 权限设为「仅管理端可读写」。
 
@@ -162,9 +164,22 @@ module.exports = {
 npm test
 ```
 
-本次更新已通过 **58/58 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、里程碑、发热用药及睡眠追踪。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
+本次更新已通过 **60/60 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、头围与 WHO 曲线、6–24 月里程碑、儿保综合摘要、发热用药、睡眠追踪及离线备份导出。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
 
 页面改动还使用微信自带编译器检查 WXML/WXSS，并以 320px、375px 浏览器预览检查布局；这些检查不替代真机验证。修改云函数后仍需部署对应函数，修改前端后重新编译。
+
+<details>
+<summary>离线备份与归档导出工具</summary>
+
+将云开发控制台导出的各集合 `.json` 或 `.jsonl` 文件放入同一目录后，可纯离线导出家庭归档（完整 JSON + Excel 兼容 UTF-8 BOM CSV + Markdown 摘要，不连接云数据库、不覆盖已有文件）：
+
+```bash
+node scripts/exportBackup.js ./cloud-exports ./backup-2026-12 --family YOUR_FAMILY_CODE
+```
+
+输出文件包括 `backup-full.json`、`feeding_records.csv`、`growth_records.csv`、`vaccine_records.csv`、`health_records.csv`、`sleep_records.csv` 和 `baby-summary.md`。
+
+</details>
 
 <details>
 <summary>历史试吃漏计的离线修复工具</summary>
