@@ -1,0 +1,9 @@
+{
+  "name": "healthRecord",
+  "version": "1.0.0",
+  "description": "Fever, medication, and symptom records with family ownership checks",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "4.0.2"
+  }
+}

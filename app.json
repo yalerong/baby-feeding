@@ -11,7 +11,9 @@
     "pages/menu/menu",
     "pages/menuDish/menuDish",
     "pages/vaccine/vaccine",
-    "pages/vaccineEdit/vaccineEdit"
+    "pages/vaccineEdit/vaccineEdit",
+    "pages/health/health",
+    "pages/sleep/sleep"
   ],
   "window": {
     "backgroundTextStyle": "light",

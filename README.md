@@ -18,6 +18,8 @@
 | 食物解锁 | 严格/宽松两种试吃模式，手动解锁、撤销打卡、异常备注，与辅食记录联动 |
 | 喂养统计 | 7、14、30、90 天及全部记录，按日和按月查看奶量、饮水量及历史母乳占比 |
 | 疫苗计划 | 按出生日期生成计划，记录接种状态、调整日期和自定义疫苗 |
+| 发热与用药 | 记录体温、用药、伴随症状与备注，自动提醒退烧药参考间隔，支持近 3/7 天就诊病程摘要一键复制 |
+| 睡眠与小睡 | 一键开始/结束睡眠计时（支持跨夜与多手机同步），手动补录与白天小睡/夜间睡眠按日汇总 |
 | 家庭共享 | 使用相同 `familyCode` 共享云端记录；部分页面实时同步，其余进入页面或刷新时更新 |
 
 ### 生长与观察
@@ -76,6 +78,7 @@ module.exports = {
 | 统计与生长 | `getStats`、`growthRecord` |
 | 菜单与试吃 | `weeklyMenu`、`foodTrial`、`customDish` |
 | 疫苗与里程碑 | `batchVaccine`、`milestoneRecord` |
+| 发热与睡眠 | `healthRecord`、`sleepRecord` |
 
 6. 按下文核对数据库集合和访问权限，编译小程序，在首页设置宝宝生日。家人使用同一套云环境和相同 `familyCode` 即可共享数据。
 
@@ -89,6 +92,7 @@ module.exports = {
 
 ### 从旧版升级
 
+- 本轮发热用药与睡眠追踪更新需更新前端并部署新增云函数 `healthRecord`、`sleepRecord` 以及更新后的 `homeSummary`。首次写入时会自动按需创建 `health_records` 与 `sleep_records` 集合（建议权限设为「仅管理端可读写」）。首页底部新增「发热用药」「睡眠小睡」入口，近 24 小时有发热或用药时首页顶部会自动展示提醒横幅。
 - 本轮日常体验与菜单联动更新需更新前端并部署 `addRecord`、`updateRecord`、`batchFeeding`、`homeSummary`（含更新后的 `validation.js`）。喂养记录新增通用备注 `note`；首页支持左右翻日、昨日审查直达与 7 天内疫苗轻提醒；辅食录入支持当日计划菜单一键填入；周菜单新增「采购清单」；统计页补充日均饮水与日均辅食。
 - 本轮日常可靠性修复需更新前端并部署 `batchVaccine`、`batchFeeding`、`getStats`、`deleteRecord`、`updateRecord`（后两个目录新增的 `photoCleanup.js` 需一并上传）。修改宝宝生日时疫苗页改为仅重算未接种且非手动调整的预计日期，保留已接种历史和自定义疫苗；删除或编辑去掉的照片改由云函数服务端清理，跨家长删除也能回收云存储。
 - 启用饮水记录前，先部署 `addRecord`、`updateRecord`、`batchFeeding`（包含各自的 `milkValidation.js`）和 `getStats`，再更新前端。旧云函数会忽略饮水量。用 `waterMl` 记录实际喝下的白水毫升数，`total` 仍只计算奶量。旧数据无需迁移。
@@ -114,6 +118,8 @@ module.exports = {
 | `growth_records` | 身高、体重记录 |
 | `milestone_records` | 家庭共享的发育里程碑观察结果、日期与备注（首次使用自动建集合） |
 | `vaccine_records` | 疫苗计划与接种记录 |
+| `health_records` | 体温、用药与伴随症状记录（首次写入自动建集合） |
+| `sleep_records` | 睡眠与小睡计时、跨夜及补录记录（首次写入自动建集合） |
 | `supplement_records` | 营养补充剂记录（如启用） |
 
 `feeding_records` 可带 `images`（云存储 fileID，最多 3 张，录入页 `components/photo-uploader` 上传，首页列表显示缩略图、点开预览；删除记录或编辑时去掉的照片会尽力清理云存储）。
@@ -156,7 +162,7 @@ module.exports = {
 npm test
 ```
 
-本次更新已通过 **56/56 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表及里程碑。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
+本次更新已通过 **58/58 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、里程碑、发热用药及睡眠追踪。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
 
 页面改动还使用微信自带编译器检查 WXML/WXSS，并以 320px、375px 浏览器预览检查布局；这些检查不替代真机验证。修改云函数后仍需部署对应函数，修改前端后重新编译。
 

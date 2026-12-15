@@ -69,17 +69,42 @@ async function fetchUpcomingVaccines(familyCode, vaccineAlertUntil) {
   }
 }
 
+async function fetchRecentHealth(familyCode, recentHealthSince) {
+  if (!recentHealthSince) return null
+  try {
+    const res = await db.collection('health_records')
+      .where({ familyCode, date: _.gte(recentHealthSince) })
+      .orderBy('date', 'desc')
+      .orderBy('time', 'desc')
+      .limit(30)
+      .get()
+    return (res.data || []).map(item => ({
+      _id: item._id,
+      date: item.date,
+      time: item.time,
+      temperature: item.temperature,
+      medicineName: item.medicineName,
+      dosage: item.dosage
+    }))
+  } catch (err) {
+    // 发热/用药横幅是首页辅助信息，集合未建或查询失败时不阻塞今日记录加载。
+    console.error(err)
+    return null
+  }
+}
+
 exports.main = async event => {
-  const { familyCode, date, reviewDate, supplementName, recommendation, vaccineAlertUntil } = event
+  const { familyCode, date, reviewDate, supplementName, recommendation, vaccineAlertUntil, recentHealthSince } = event
   if (!familyCode || !date) return { success: false, error: 'familyCode/date required' }
 
   try {
-    const [day, review, supplementTaken, recommendationRecords, upcomingVaccines] = await Promise.all([
+    const [day, review, supplementTaken, recommendationRecords, upcomingVaccines, recentHealthRecords] = await Promise.all([
       fetchDayRecords(familyCode, date),
       fetchReview(familyCode, reviewDate),
       fetchSupplementTaken(familyCode, date, supplementName),
       fetchRecommendationRecords(familyCode, recommendation),
-      fetchUpcomingVaccines(familyCode, vaccineAlertUntil)
+      fetchUpcomingVaccines(familyCode, vaccineAlertUntil),
+      fetchRecentHealth(familyCode, recentHealthSince)
     ])
     return {
       success: true,
@@ -88,7 +113,8 @@ exports.main = async event => {
       review,
       supplementTaken,
       recommendationRecords,
-      upcomingVaccines
+      upcomingVaccines,
+      recentHealthRecords
     }
   } catch (err) {
     console.error(err)

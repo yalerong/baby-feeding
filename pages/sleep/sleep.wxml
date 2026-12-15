@@ -1,0 +1,118 @@
+<view class="container">
+  <!-- 一键睡眠计时卡 -->
+  <view class="card timer-card {{ongoingSleep ? 'sleeping' : ''}}">
+    <block wx:if="{{ongoingSleep}}">
+      <view class="timer-badge">🌙 正在睡眠中 · {{ongoingSleep.periodLabel}}</view>
+      <view class="timer-elapsed">{{ongoingSleep.elapsedText}}</view>
+      <view class="timer-start-meta">入睡：{{ongoingSleep.startDate}} {{ongoingSleep.startTime}}{{ongoingSleep.note ? ' · ' + ongoingSleep.note : ''}}</view>
+      <button class="btn-primary wake-btn" disabled="{{saving}}" bindtap="stopSleep">☀️ 已醒来（结束记录）</button>
+      <view class="timer-sub-actions">
+        <text class="timer-link" bindtap="editOngoingStart">修改入睡时间</text>
+        <text class="timer-link danger" bindtap="cancelOngoingSleep">取消本次计时</text>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="timer-idle-title">😴 一键睡眠计时</view>
+      <view class="timer-idle-sub">宝宝睡着时点一下，醒来再点一下，支持跨夜与多手机同步。</view>
+      <input class="timer-note-input" placeholder="备注（可选，如：哄睡、推车睡）" maxlength="200" value="{{timerNote}}" bindinput="bindTimerNoteInput" />
+      <button class="btn-primary start-btn" disabled="{{saving}}" bindtap="startSleep">🌙 开始睡觉（当前时间）</button>
+    </block>
+  </view>
+
+  <!-- 补录 / 编辑表单 -->
+  <view class="card form-card" wx:if="{{showForm}}">
+    <view class="form-head">
+      <text class="form-title">{{editingId ? (editingOngoing ? '✎ 修改入睡时间' : '✎ 编辑睡眠记录') : '📝 补录历史睡眠'}}</text>
+      <text class="form-cancel" bindtap="closeForm">关闭</text>
+    </view>
+
+    <view class="form-row">
+      <text class="form-label">入睡</text>
+      <view class="form-pickers">
+        <picker mode="date" value="{{formStartDate}}" end="{{today}}" bindchange="bindFormStartDate">
+          <view class="picker-pill">{{formStartDate}}</view>
+        </picker>
+        <picker mode="time" value="{{formStartTime}}" bindchange="bindFormStartTime">
+          <view class="picker-pill">{{formStartTime}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="form-row" wx:if="{{!editingOngoing}}">
+      <text class="form-label">醒来</text>
+      <view class="form-pickers">
+        <picker mode="date" value="{{formEndDate}}" end="{{today}}" bindchange="bindFormEndDate">
+          <view class="picker-pill">{{formEndDate}}</view>
+        </picker>
+        <picker mode="time" value="{{formEndTime}}" bindchange="bindFormEndTime">
+          <view class="picker-pill">{{formEndTime}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="preview-ok" wx:if="{{previewDurationText}}">{{previewDurationText}}</view>
+    <view class="preview-err" wx:if="{{previewDurationError}}">{{previewDurationError}}</view>
+
+    <input class="form-note-input" placeholder="备注（可选）" maxlength="200" value="{{formNote}}" bindinput="bindFormNote" />
+
+    <view class="form-actions">
+      <button class="btn-primary save-btn" disabled="{{saving}}" bindtap="saveManualRecord">{{editingId ? '保存修改' : '保存补录'}}</button>
+      <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving}}" bindtap="deleteManualRecord">删除</button>
+    </view>
+  </view>
+
+  <!-- 当日睡眠汇总 -->
+  <view class="card summary-card">
+    <view class="summary-header">
+      <text class="summary-title">{{selectedDate === today ? '今日' : selectedDate}} 睡眠</text>
+      <view class="date-actions">
+        <view wx:if="{{selectedDate !== today}}" class="today-btn" bindtap="goToday">今天</view>
+        <view class="date-step-btn" bindtap="prevDay">‹</view>
+        <picker mode="date" value="{{selectedDate}}" end="{{today}}" bindchange="bindDateChange">
+          <view class="date-picker">📅 切换</view>
+        </picker>
+        <view class="date-step-btn {{selectedDate >= today ? 'disabled' : ''}}" bindtap="nextDay">›</view>
+      </view>
+    </view>
+
+    <view class="summary-grid">
+      <view class="summary-cell">
+        <view class="summary-value">{{summary.totalText}}</view>
+        <view class="summary-label">总睡眠（{{summary.totalCount}} 段）</view>
+      </view>
+      <view class="summary-cell">
+        <view class="summary-value">{{summary.daytimeText}}</view>
+        <view class="summary-label">☀️ 白天小睡（{{summary.daytimeCount}} 次）</view>
+      </view>
+      <view class="summary-cell">
+        <view class="summary-value">{{summary.nighttimeText}}</view>
+        <view class="summary-label">🌙 夜间睡眠（{{summary.nighttimeCount}} 段）</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 当日记录列表 -->
+  <view class="card">
+    <view class="list-head">
+      <text class="list-title">{{selectedDate === today ? '今日' : selectedDate}} 明细</text>
+      <text class="manual-btn" bindtap="openManualForm">+ 手动补录</text>
+    </view>
+    <block wx:if="{{summary.items.length > 0}}">
+      <view class="sleep-item" wx:for="{{summary.items}}" wx:key="_id" data-id="{{item._id}}" bindtap="editRecord">
+        <view class="sleep-item-left">
+          <view class="sleep-range">{{item.periodIcon}} {{item.rangeText}}</view>
+          <view class="sleep-sub">
+            <text class="period-tag {{item.period}}">{{item.periodLabel}}</text>
+            <text class="sleep-note" wx:if="{{item.note}}">{{item.note}}</text>
+          </view>
+        </view>
+        <view class="sleep-duration">{{item.durationText}} ›</view>
+      </view>
+    </block>
+    <view wx:else class="empty-tip">
+      <text class="empty-emoji">😴</text>
+      {{loading ? '加载中...' : '这一天还没有已结束的睡眠记录'}}
+      <view class="empty-sub">跨夜睡眠归属在入睡当天，方便按日汇总</view>
+    </view>
+  </view>
+</view>

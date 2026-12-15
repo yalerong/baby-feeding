@@ -45,6 +45,15 @@
     <text class="vaccine-alert-arrow">去查看 ›</text>
   </view>
 
+  <!-- 近 24 小时发热/用药横幅（平时隐藏，发热或用药后自动浮现） -->
+  <view wx:if="{{currentDate === todayDate && healthAlert.visible}}" class="card health-alert-card {{healthAlert.isFever ? 'fever' : ''}}" bindtap="goHealth">
+    <view class="vaccine-alert-copy">
+      <view class="health-alert-title">{{healthAlert.title}}</view>
+      <view class="health-alert-desc">{{healthAlert.desc}}</view>
+    </view>
+    <text class="health-alert-arrow">去记录 ›</text>
+  </view>
+
   <!-- 日期汇总 -->
   <view class="card summary-card">
     <view class="summary-header">
@@ -195,4 +204,14 @@
 
   <button class="btn-primary" bindtap="goAdd">🍼 添加详细记录</button>
   <button class="btn-secondary" bindtap="goBatch">📋 批量补录历史数据</button>
+  <view class="home-tools-row">
+    <view class="home-tool-btn" bindtap="goHealth">
+      <text class="home-tool-icon">🌡️</text>
+      <text class="home-tool-text">发热用药</text>
+    </view>
+    <view class="home-tool-btn" bindtap="goSleep">
+      <text class="home-tool-icon">😴</text>
+      <text class="home-tool-text">睡眠小睡</text>
+    </view>
+  </view>
 </view>

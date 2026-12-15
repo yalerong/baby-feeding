@@ -1,0 +1,9 @@
+{
+  "name": "sleepRecord",
+  "version": "1.0.0",
+  "description": "Sleep and nap tracking with start/stop timer and manual records",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "4.0.2"
+  }
+}

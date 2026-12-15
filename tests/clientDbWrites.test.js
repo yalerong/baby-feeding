@@ -32,3 +32,8 @@ test('menu pages do not write weekly_menus directly from the client', () => {
   assertPageDoesNotWriteCollection('pages/menu/menu.js', 'weekly_menus')
   assertPageDoesNotWriteCollection('pages/menuDish/menuDish.js', 'weekly_menus')
 })
+
+test('health and sleep pages do not write collections directly from the client', () => {
+  assertPageDoesNotWriteCollection('pages/health/health.js', 'health_records')
+  assertPageDoesNotWriteCollection('pages/sleep/sleep.js', 'sleep_records')
+})

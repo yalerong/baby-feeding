@@ -713,3 +713,66 @@
   border-radius: 12rpx;
   background: #F3F0EA;
 }
+
+.health-alert-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+  padding: 24rpx 28rpx;
+  background: linear-gradient(135deg, #FFF7EE 0%, #FFECDC 100%);
+  border: 2rpx solid #F3C49E;
+}
+
+.health-alert-card.fever {
+  background: linear-gradient(135deg, #FFF2EF 0%, #FDE3DD 100%);
+  border-color: #F0B4A8;
+}
+
+.health-alert-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #A64728;
+  margin-bottom: 6rpx;
+}
+
+.health-alert-desc {
+  font-size: 24rpx;
+  color: #7D5544;
+  line-height: 1.45;
+}
+
+.health-alert-arrow {
+  font-size: 24rpx;
+  color: #B85A3A;
+  flex-shrink: 0;
+}
+
+.home-tools-row {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 20rpx;
+}
+
+.home-tool-btn {
+  flex: 1;
+  background: #fff;
+  border: 2rpx solid #E5EFE8;
+  border-radius: 20rpx;
+  height: 84rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  box-shadow: 0 4rpx 12rpx rgba(118, 195, 147, 0.08);
+}
+
+.home-tool-icon {
+  font-size: 32rpx;
+}
+
+.home-tool-text {
+  font-size: 28rpx;
+  color: #4A6F58;
+  font-weight: 500;
+}
