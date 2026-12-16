@@ -335,3 +335,142 @@
   flex-shrink: 0;
   margin-left: 16rpx;
 }
+
+.summary-value.rating-good {
+  color: #2E8753;
+}
+
+.summary-value.rating-fair {
+  color: #C47A1E;
+}
+
+.summary-value.rating-poor {
+  color: #C94A38;
+}
+
+.summary-value.rating-none {
+  color: #9A9A9A;
+}
+
+.night-card {
+  background: linear-gradient(135deg, #F6F7FC 0%, #ECEFFA 100%);
+  border: 2rpx solid #D5DCF0;
+}
+
+.night-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 20rpx;
+}
+
+.night-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #31436B;
+}
+
+.night-sub {
+  font-size: 23rpx;
+  color: #6B7B9E;
+  margin-top: 4rpx;
+}
+
+.night-clear {
+  font-size: 24rpx;
+  color: #8A96B0;
+  padding: 6rpx 12rpx;
+}
+
+.rating-row {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+}
+
+.rating-pill {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.9);
+  border: 2rpx solid #DCE2F2;
+  border-radius: 18rpx;
+  padding: 18rpx 10rpx;
+  text-align: center;
+}
+
+.rating-pill.rating-good.active {
+  background: #E2F5EA;
+  border-color: #76C393;
+}
+
+.rating-pill.rating-fair.active {
+  background: #FFF4DC;
+  border-color: #E7B257;
+}
+
+.rating-pill.rating-poor.active {
+  background: #FDE7E3;
+  border-color: #E38677;
+}
+
+.rating-emoji {
+  font-size: 36rpx;
+  line-height: 1.1;
+  margin-bottom: 6rpx;
+}
+
+.rating-label {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #333;
+  margin-bottom: 4rpx;
+}
+
+.rating-pill.rating-good.active .rating-label {
+  color: #267346;
+}
+
+.rating-pill.rating-fair.active .rating-label {
+  color: #A56312;
+}
+
+.rating-pill.rating-poor.active .rating-label {
+  color: #B83C2B;
+}
+
+.rating-desc {
+  font-size: 20rpx;
+  color: #7A8294;
+  line-height: 1.35;
+}
+
+.night-note-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.night-note-input {
+  flex: 1;
+  background: #fff;
+  border: 2rpx solid #DCE2F2;
+  border-radius: 14rpx;
+  height: 72rpx;
+  padding: 0 18rpx;
+  font-size: 26rpx;
+  color: #333;
+}
+
+.night-note-btn {
+  margin: 0;
+  background: #5B73A8;
+  color: #fff;
+  border-radius: 14rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  padding: 0 22rpx;
+  font-size: 24rpx;
+}
+
+.night-note-btn::after {
+  border: none;
+}

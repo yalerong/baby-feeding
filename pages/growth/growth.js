@@ -525,13 +525,14 @@ Page({
       callSafe('辅食试吃', { name: 'foodTrial', data: { action: 'list', familyCode } }, r => r.data || []),
       callSafe('疫苗记录', { name: 'batchVaccine', data: { action: 'list', familyCode } }, r => r.data || []),
       callSafe('发育里程碑', { name: 'milestoneRecord', data: { action: 'list', familyCode } }, r => r.data || []),
-      callSafe('发热用药', { name: 'healthRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6) } }, r => r.data || [])
-    ]).then(([growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes]) => {
+      callSafe('发热用药', { name: 'healthRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6) } }, r => r.data || []),
+      callSafe('睡眠记录', { name: 'sleepRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6), endDateExclusive: dateUtil.addDays(today, 1) } }, r => r.data || [])
+    ]).then(([growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes]) => {
       if (this._exportToken === token) this._exportToken = null
       if (!this.isGrowthContextCurrent(context)) return
       if (typeof wx.hideLoading === 'function') wx.hideLoading()
       this.setData({ exportingSummary: false })
-      const unavailableSections = [growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes]
+      const unavailableSections = [growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes]
         .filter(item => !item.ok)
         .map(item => item.label)
       const text = checkupSummary.buildPediatricCheckupSummary({
@@ -543,6 +544,7 @@ Page({
         vaccines: vaccinesRes.ok ? vaccinesRes.value : null,
         milestoneRecords: milestonesRes.ok ? milestonesRes.value : null,
         healthRecords: healthRes.ok ? healthRes.value : null,
+        sleepRecords: sleepRes.ok ? sleepRes.value : null,
         unavailableSections
       })
       wx.setClipboardData({

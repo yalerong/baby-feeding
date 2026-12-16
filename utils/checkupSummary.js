@@ -1,6 +1,7 @@
 const dateUtil = require('./date.js')
 const growthStandards = require('./growthStandards.js')
 const milestones = require('./developmentMilestones.js')
+const sleepLog = require('./sleepLog.js')
 
 function sortGrowthDesc(records) {
   return (records || []).slice().sort((a, b) => {
@@ -37,6 +38,7 @@ function buildPediatricCheckupSummary({
   vaccines = null,
   milestoneRecords = null,
   healthRecords = null,
+  sleepRecords = undefined,
   unavailableSections = []
 } = {}) {
   const ageText = babyBirthDate ? dateUtil.ageText(babyBirthDate, today) : ''
@@ -166,6 +168,30 @@ function buildPediatricCheckupSummary({
       if (peak) lines.push(`- 最高体温：${peak.temperature.toFixed(1)}℃（${peak.date} ${peak.time || ''}）`)
       if (meds.length > 0) lines.push(`- 用药：${meds.map(m => `${m.date.slice(5)} ${m.time || ''} ${m.medicineName}${m.dosage ? ' ' + m.dosage : ''}`).join('；')}`)
       if (syms.length > 0) lines.push(`- 伴随症状：${syms.join('、')}`)
+    }
+  }
+
+  // 七、近 7 天睡眠（可选）
+  if (sleepRecords !== undefined) {
+    lines.push('', '【七、近 7 天睡眠】')
+    if (!Array.isArray(sleepRecords)) {
+      lines.push('- 睡眠数据暂未拉取成功')
+    } else {
+      const sleepSummary = sleepLog.summarizeRecentSleep(sleepRecords, { days: 7, today })
+      const { ratings, napDays, avgNapCount, avgNapText } = sleepSummary
+      if (ratings.total === 0 && napDays === 0) {
+        lines.push('- 近 7 天暂无睡眠记录')
+      } else {
+        if (ratings.total > 0) {
+          lines.push(`- 夜间睡眠评级：近 7 晚窗口已评 ${ratings.total} 晚（优 ${ratings.good} / 良 ${ratings.fair} / 差 ${ratings.poor}）`)
+          if (ratings.poorNotes.length > 0) {
+            lines.push(`- 较差夜晚备注：${ratings.poorNotes.join('；')}`)
+          }
+        }
+        if (napDays > 0) {
+          lines.push(`- 白天小睡：近 7 天窗口有记录 ${napDays} 天（记录日均 ${avgNapCount} 次，共约 ${avgNapText}）`)
+        }
+      }
     }
   }
 
