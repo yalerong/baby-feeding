@@ -130,9 +130,7 @@ function summarizeSleepForDate(records, date) {
     totalMinutes,
     totalText: formatDuration(totalMinutes),
     nightRating,
-    nightDisplayText: nightRating
-      ? `${nightRating.ratingEmoji} ${nightRating.ratingLabel}`
-      : (nighttimeCount > 0 ? formatDuration(nighttimeMinutes) : '未评'),
+    nightDisplayText: nightRating ? `${nightRating.ratingEmoji} ${nightRating.ratingLabel}` : '未评',
     items: dayRecords
   }
 }

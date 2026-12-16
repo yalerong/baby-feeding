@@ -154,6 +154,8 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(summary.nighttimeMinutes, 570)
   assert.strictEqual(summary.totalMinutes, 735)
   assert.strictEqual(summary.items.find(i => i._id === 'n3').crossesMidnight, true)
+  // 无评级时昨晚评级位必须显示“未评”，不得把当晚入睡的旧夜间时长误当成前一晚
+  assert.strictEqual(summary.nightDisplayText, '未评')
 
   const ongoing = sleepLog.getOngoingSleep(records, dateUtil.toBeijingTimestamp('2026-12-15', '16:45'))
   assert.strictEqual(ongoing._id, 'active')
@@ -458,14 +460,32 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   rateCall.resolve({ result: { success: true, _id: 'nr1' } })
   await flush()
   assert.strictEqual(page.data.nightNoteDirty, false)
-  calls.shift().resolve({
+  // 在列表刷新完成前，本地 summary.nightRating 必须已同步为最新评级，立即保存备注不会把旧评级写回
+  assert.strictEqual(page.data.summary.nightRating.rating, 'good')
+  const pendingListAfterRate = calls.shift()
+  page.bindNightNoteInput({ detail: { value: '补一句备注' } })
+  page.saveNightNote()
+  const noteCall = calls.shift()
+  assert.strictEqual(noteCall.data.action, 'setNightRating')
+  assert.strictEqual(noteCall.data.data.rating, 'good', 'saving note before refresh completes must keep new rating')
+  assert.strictEqual(noteCall.data.data.note, '补一句备注')
+  noteCall.resolve({ result: { success: true, _id: 'nr1' } })
+  pendingListAfterRate.resolve({
     result: {
       success: true,
       data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '半夜吃了一次奶', ongoing: false }]
     }
   })
   await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
   assert.strictEqual(page.data.summary.nightRating.rating, 'good')
+  assert.strictEqual(page.data.summary.nightRating.note, '补一句备注')
 
   page.clearNightRating()
   const clearCall = calls.shift()
