@@ -9,9 +9,14 @@ const PAGE_SIZE = 200
 const MAX_RECORDS = 1000
 const MAX_SLEEP_MINUTES = 24 * 60
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+const NIGHT_RATINGS = ['good', 'fair', 'poor']
 
 function ongoingDocId(familyCode) {
   return `sleep_ongoing_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
+}
+
+function nightRatingDocId(familyCode, date) {
+  return `sleep_night_${crypto.createHash('sha256').update(JSON.stringify([String(familyCode), String(date)])).digest('hex')}`
 }
 
 function isCollectionMissing(err) {
@@ -74,6 +79,16 @@ async function addWithCollectionInit(payload) {
     if (!isCollectionMissing(err)) throw err
     await db.createCollection(COLLECTION).catch(() => {})
     return await db.collection(COLLECTION).add({ data: payload })
+  }
+}
+
+async function setDocWithCollectionInit(docId, payload) {
+  try {
+    return await db.collection(COLLECTION).doc(docId).set({ data: payload })
+  } catch (err) {
+    if (!isCollectionMissing(err)) throw err
+    await db.createCollection(COLLECTION).catch(() => {})
+    return await db.collection(COLLECTION).doc(docId).set({ data: payload })
   }
 }
 
@@ -338,6 +353,9 @@ exports.main = async event => {
       }
       const owned = await getOwnedRecord(_id, cleanFamily)
       if (owned.error) return { success: false, error: owned.error }
+      if (owned.record.recordType === 'night_rating') {
+        return { success: false, error: '夜间睡眠评级请直接使用评级卡片修改' }
+      }
       const wantsCompleted = !owned.record.ongoing || Boolean(data.endDate || data.endTime)
       if (owned.record.ongoing && wantsCompleted) {
         if (!isValidDate(data.endDate) || !isValidTime(data.endTime)) {
@@ -387,6 +405,45 @@ exports.main = async event => {
       return { success: true }
     }
 
+    if (action === 'setNightRating') {
+      if (!data || !isValidDate(data.date)) {
+        return { success: false, error: '请选择有效日期' }
+      }
+      if (!NIGHT_RATINGS.includes(data.rating)) {
+        return { success: false, error: '请选择有效的夜间睡眠评级（优/良/差）' }
+      }
+      const docId = nightRatingDocId(cleanFamily, data.date)
+      const record = {
+        familyCode: cleanFamily,
+        recordType: 'night_rating',
+        startDate: data.date,
+        startTime: '',
+        endDate: '',
+        endTime: '',
+        durationMinutes: 0,
+        ongoing: false,
+        rating: data.rating,
+        note: normalizeNote(data.note),
+        updateBy: OPENID || '',
+        updateTime: db.serverDate()
+      }
+      await setDocWithCollectionInit(docId, record)
+      return { success: true, _id: docId, data: { _id: docId, ...record } }
+    }
+
+    if (action === 'clearNightRating') {
+      if (!data || !isValidDate(data.date)) {
+        return { success: false, error: '请选择有效日期' }
+      }
+      const docId = nightRatingDocId(cleanFamily, data.date)
+      const owned = await getOwnedRecord(docId, cleanFamily)
+      if (owned.error) {
+        return owned.error === 'record not found' ? { success: true } : { success: false, error: owned.error }
+      }
+      await db.collection(COLLECTION).doc(docId).remove()
+      return { success: true }
+    }
+
     if (action === 'remove') {
       if (!_id) return { success: false, error: '_id required' }
       if (_id === ongoingDocId(cleanFamily) || instanceId) {
@@ -399,6 +456,9 @@ exports.main = async event => {
       }
       const owned = await getOwnedRecord(_id, cleanFamily)
       if (owned.error) return { success: false, error: owned.error }
+      if (owned.record.recordType === 'night_rating') {
+        return { success: false, error: '夜间睡眠评级请直接使用评级卡片修改' }
+      }
       await db.collection(COLLECTION).doc(_id).remove()
       return { success: true }
     }

@@ -175,6 +175,11 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
     ],
     healthRecords: [
       { date: '2026-12-14', time: '20:00', temperature: 38.4, medicineName: '布洛芬', dosage: '2.5ml', symptoms: ['流涕'] }
+    ],
+    sleepRecords: [
+      { recordType: 'night_rating', startDate: '2026-12-15', rating: 'good', note: '睡到 6 点半', ongoing: false },
+      { recordType: 'night_rating', startDate: '2026-12-14', rating: 'poor', note: '夜醒多次', ongoing: false },
+      { startDate: '2026-12-15', startTime: '10:00', endDate: '2026-12-15', endTime: '11:30', durationMinutes: 90, ongoing: false }
     ]
   })
   assert.ok(text.includes('体重：9.2 kg'))
@@ -186,6 +191,10 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
   assert.ok(text.includes('当前参考（9 个月清单）'))
   assert.ok(text.includes('无需支撑也能坐着（还需要扶一下）'))
   assert.ok(text.includes('最高体温：38.4℃'))
+  assert.ok(text.includes('【七、近 7 天睡眠】'))
+  assert.ok(text.includes('优 1 / 良 0 / 差 1'))
+  assert.ok(text.includes('12-14：夜醒多次'))
+  assert.ok(text.includes('白天小睡：近 7 天窗口有记录 1 天'))
 })
 
 test('growth page copyCheckupSummary degrades cleanly when optional cloud functions fail', async () => {

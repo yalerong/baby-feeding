@@ -50,7 +50,7 @@
     <view class="checkup-entry-icon">📋</view>
     <view class="milestone-entry-copy">
       <view class="milestone-entry-title">去儿保 · 一键复制综合摘要</view>
-      <view class="milestone-entry-desc">自动汇总身高体重头围、近 7 天奶量/排便、辅食过敏、疫苗、里程碑与发热用药</view>
+      <view class="milestone-entry-desc">自动汇总身高体重头围、近 7 天奶量/排便、辅食过敏、疫苗、里程碑、发热用药与睡眠评级</view>
     </view>
     <text class="milestone-entry-arrow">{{exportingSummary ? '…' : '复制'}}</text>
   </button>

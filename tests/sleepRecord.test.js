@@ -94,6 +94,16 @@ function createFakeSleepDb({ missingInitially = false, seed = [] } = {}) {
             }
             return { data: { ...target } }
           },
+          async set({ data }) {
+            if (!exists) {
+              const err = new Error('collection not exist')
+              err.errCode = -502005
+              throw err
+            }
+            const idx = store.findIndex(d => d._id === _id)
+            if (idx >= 0) store[idx] = { ...data, _id }
+            else store.push({ ...data, _id })
+          },
           async update({ data }) {
             const target = store.find(d => d._id === _id)
             if (!target) throw new Error('not found')
@@ -144,11 +154,34 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(summary.nighttimeMinutes, 570)
   assert.strictEqual(summary.totalMinutes, 735)
   assert.strictEqual(summary.items.find(i => i._id === 'n3').crossesMidnight, true)
+  // 无评级时昨晚评级位必须显示“未评”，不得把当晚入睡的旧夜间时长误当成前一晚
+  assert.strictEqual(summary.nightDisplayText, '未评')
 
   const ongoing = sleepLog.getOngoingSleep(records, dateUtil.toBeijingTimestamp('2026-12-15', '16:45'))
   assert.strictEqual(ongoing._id, 'active')
   assert.strictEqual(ongoing.elapsedMinutes, 45)
   assert.strictEqual(ongoing.elapsedText, '45 分钟')
+
+  // 夜间评级独立于计时列表，并支持近 7 天统计
+  const withRating = [
+    ...records,
+    { _id: 'nr1', recordType: 'night_rating', startDate: '2026-12-15', rating: 'good', note: '一觉到 6 点', ongoing: false },
+    { _id: 'nr2', recordType: 'night_rating', startDate: '2026-12-14', rating: 'poor', note: '夜醒三次', ongoing: false }
+  ]
+  const ratedDay = sleepLog.summarizeSleepForDate(withRating, '2026-12-15')
+  assert.strictEqual(ratedDay.items.length, 3, 'night rating must not appear as a timed item')
+  assert.strictEqual(ratedDay.nightRating.rating, 'good')
+  assert.strictEqual(ratedDay.nightRating.ratingLabel, '优')
+  assert.strictEqual(ratedDay.nightDisplayText, '🌟 优')
+
+  const recent = sleepLog.summarizeRecentSleep(withRating, { days: 7, today: '2026-12-15' })
+  assert.strictEqual(recent.ratings.total, 2)
+  assert.strictEqual(recent.ratings.good, 1)
+  assert.strictEqual(recent.ratings.poor, 1)
+  assert.deepStrictEqual(recent.ratings.poorNotes, ['12-14：夜醒三次'])
+  assert.strictEqual(recent.napDays, 1)
+  assert.strictEqual(recent.avgNapCount, 2)
+  assert.strictEqual(recent.avgNapMinutes, 165)
 })
 
 test('sleepRecord cloud function supports start/stop, overnight ongoing list, validation, and ownership', async () => {
@@ -260,6 +293,61 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
   assert.strictEqual(docs.length, 2)
 })
 
+test('sleepRecord cloud function supports idempotent night sleep ratings with family isolation', async () => {
+  const { db, docs, createdCollections } = createFakeSleepDb({ missingInitially: true })
+  const fn = loadCloudFunction('cloudfunctions/sleepRecord/index.js', db)
+
+  const badRating = await fn.main({
+    action: 'setNightRating', familyCode: 'FAM-A',
+    data: { date: '2026-12-15', rating: 'excellent' }
+  })
+  assert.strictEqual(badRating.success, false)
+
+  const first = await fn.main({
+    action: 'setNightRating', familyCode: 'FAM-A',
+    data: { date: '2026-12-15', rating: 'fair', note: '  夜醒 1 次  ' }
+  })
+  assert.strictEqual(first.success, true)
+  assert.ok(createdCollections.includes('sleep_records'))
+  assert.strictEqual(docs.length, 1)
+  assert.strictEqual(docs[0].recordType, 'night_rating')
+  assert.strictEqual(docs[0].note, '夜醒 1 次')
+
+  // 同一天再次评级幂等覆盖，不产生重复文档
+  const second = await fn.main({
+    action: 'setNightRating', familyCode: 'FAM-A',
+    data: { date: '2026-12-15', rating: 'good', note: '睡得很稳' }
+  })
+  assert.strictEqual(second.success, true)
+  assert.strictEqual(second._id, first._id)
+  assert.strictEqual(docs.length, 1)
+  assert.strictEqual(docs[0].rating, 'good')
+
+  // 禁止通过计时 update 修改 night_rating 文档
+  const badUpdate = await fn.main({
+    action: 'update', familyCode: 'FAM-A', _id: first._id,
+    data: { startDate: '2026-12-15', startTime: '21:00', endDate: '2026-12-16', endTime: '06:00' }
+  })
+  assert.strictEqual(badUpdate.success, false)
+
+  // 不同家庭互相隔离
+  const otherFam = await fn.main({
+    action: 'setNightRating', familyCode: 'FAM-B',
+    data: { date: '2026-12-15', rating: 'poor', note: '哭闹' }
+  })
+  assert.strictEqual(otherFam.success, true)
+  assert.notStrictEqual(otherFam._id, first._id)
+  assert.strictEqual(docs.length, 2)
+
+  // 清除 FAM-A 不影响 FAM-B，重复清除保持幂等成功
+  const cleared = await fn.main({ action: 'clearNightRating', familyCode: 'FAM-A', data: { date: '2026-12-15' } })
+  assert.strictEqual(cleared.success, true)
+  assert.strictEqual(docs.length, 1)
+  assert.strictEqual(docs[0].familyCode, 'FAM-B')
+  const clearedAgain = await fn.main({ action: 'clearNightRating', familyCode: 'FAM-A', data: { date: '2026-12-15' } })
+  assert.strictEqual(clearedAgain.success, true)
+})
+
 test('sleep page handlers match WXML and timer/date controls work cleanly across hide/show', async () => {
   const storage = new Map([['familyCode', 'FAM-A']])
   const calls = []
@@ -284,7 +372,7 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   require('../pages/sleep/sleep.js')
 
   const wxml = fs.readFileSync(path.join(__dirname, '../pages/sleep/sleep.wxml'), 'utf8')
-  const handlers = [...wxml.matchAll(/(?:bind|catch)(?:tap|input|change)="([^"]+)"/g)].map(m => m[1])
+  const handlers = [...wxml.matchAll(/(?:bind|catch)(?:tap|input|change|confirm)="([^"]+)"/g)].map(m => m[1])
   assert.ok(handlers.length > 0)
   handlers.forEach(name => {
     assert.strictEqual(typeof def[name], 'function', `sleep.wxml handler ${name} must exist on Page`)
@@ -356,6 +444,58 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   page.openManualForm()
   assert.strictEqual(page.data.showForm, true)
   assert.strictEqual(page.data.previewDurationError, '')
+
+  // 昨晚夜间睡眠一键评级、备注草稿保护与清除
+  page.bindNightNoteInput({ detail: { value: '半夜吃了一次奶' } })
+  assert.strictEqual(page.data.nightNoteDirty, true)
+  // 后台刷新返回时不得覆盖未提交备注草稿
+  page.applyRecords([{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'fair', note: '旧备注', ongoing: false }], today, false)
+  assert.strictEqual(page.data.nightNote, '半夜吃了一次奶', 'unsaved nightNote draft must survive refresh')
+
+  page.selectNightRating({ currentTarget: { dataset: { rating: 'good' } } })
+  const rateCall = calls.shift()
+  assert.strictEqual(rateCall.data.action, 'setNightRating')
+  assert.strictEqual(rateCall.data.data.rating, 'good')
+  assert.strictEqual(rateCall.data.data.note, '半夜吃了一次奶')
+  rateCall.resolve({ result: { success: true, _id: 'nr1' } })
+  await flush()
+  assert.strictEqual(page.data.nightNoteDirty, false)
+  // 在列表刷新完成前，本地 summary.nightRating 必须已同步为最新评级，立即保存备注不会把旧评级写回
+  assert.strictEqual(page.data.summary.nightRating.rating, 'good')
+  const pendingListAfterRate = calls.shift()
+  page.bindNightNoteInput({ detail: { value: '补一句备注' } })
+  page.saveNightNote()
+  const noteCall = calls.shift()
+  assert.strictEqual(noteCall.data.action, 'setNightRating')
+  assert.strictEqual(noteCall.data.data.rating, 'good', 'saving note before refresh completes must keep new rating')
+  assert.strictEqual(noteCall.data.data.note, '补一句备注')
+  noteCall.resolve({ result: { success: true, _id: 'nr1' } })
+  pendingListAfterRate.resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '半夜吃了一次奶', ongoing: false }]
+    }
+  })
+  await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
+  assert.strictEqual(page.data.summary.nightRating.rating, 'good')
+  assert.strictEqual(page.data.summary.nightRating.note, '补一句备注')
+
+  page.clearNightRating()
+  const clearCall = calls.shift()
+  assert.strictEqual(clearCall.data.action, 'clearNightRating')
+  clearCall.resolve({ result: { success: true } })
+  await flush()
+  calls.shift().resolve({ result: { success: true, data: [] } })
+  await flush()
+  assert.strictEqual(page.data.summary.nightRating, null)
+  assert.strictEqual(page.data.nightNote, '')
   page.onHide()
 })
 

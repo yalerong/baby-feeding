@@ -13,6 +13,8 @@ function emptySummary() {
     totalCount: 0,
     totalMinutes: 0,
     totalText: '0 分钟',
+    nightRating: null,
+    nightDisplayText: '未评',
     items: []
   }
 }
@@ -26,6 +28,9 @@ Page({
     saving: false,
     ongoingSleep: null,
     timerNote: '',
+    nightRatingOptions: sleepLog.NIGHT_RATING_OPTIONS,
+    nightNote: '',
+    nightNoteDirty: false,
     summary: emptySummary(),
     showForm: false,
     editingId: '',
@@ -49,6 +54,7 @@ Page({
     const familyChanged = Boolean(this.data.familyCode && this.data.familyCode !== familyCode)
     const wasViewingToday = !this.data.selectedDate || this.data.selectedDate === this.data.today
     const selectedDate = familyChanged ? today : (wasViewingToday ? today : this.data.selectedDate)
+    const dateChanged = Boolean(this.data.selectedDate && this.data.selectedDate !== selectedDate)
 
     if (familyChanged) {
       this._rawRecords = []
@@ -61,8 +67,12 @@ Page({
         editingInstanceId: '',
         editingOngoing: false,
         finishOngoing: false,
-        timerNote: ''
+        timerNote: '',
+        nightNote: '',
+        nightNoteDirty: false
       })
+    } else if (dateChanged) {
+      this.setData({ nightNote: '', nightNoteDirty: false })
     }
 
     this.setData({
@@ -117,15 +127,22 @@ Page({
     return pageSnapshot.key({ familyCode, date })
   },
 
+  syncNightNote(summary, force = false) {
+    const savedNote = (summary && summary.nightRating && summary.nightRating.note) || ''
+    if (force || !this.data.nightNoteDirty) {
+      this.setData({ nightNote: savedNote, nightNoteDirty: false })
+    }
+  },
+
   showSnapshot(familyCode, date) {
     const cached = pageSnapshot.read('sleep', this.snapshotKey(familyCode, date))
     if (Array.isArray(cached)) {
       this.applyRecords(cached, date, false)
       return
     }
-    this.setData({
-      summary: sleepLog.summarizeSleepForDate(this._rawRecords || [], date)
-    })
+    const summary = sleepLog.summarizeSleepForDate(this._rawRecords || [], date)
+    this.setData({ summary })
+    this.syncNightNote(summary)
   },
 
   applyRecords(rawRecords, date = this.data.selectedDate, save = true) {
@@ -134,10 +151,12 @@ Page({
     if (save && this.data.familyCode && date) {
       pageSnapshot.write('sleep', this.snapshotKey(this.data.familyCode, date), list)
     }
+    const summary = sleepLog.summarizeSleepForDate(list, date)
     this.setData({
       ongoingSleep: sleepLog.getOngoingSleep(list),
-      summary: sleepLog.summarizeSleepForDate(list, date)
+      summary
     })
+    this.syncNightNote(summary)
   },
 
   fetchRecords(date = this.data.selectedDate, familyCode = this.data.familyCode) {
@@ -169,7 +188,7 @@ Page({
   switchDate(nextDate) {
     if (!nextDate || nextDate === this.data.selectedDate) return
     if (this.data.today && nextDate > this.data.today) return
-    this.setData({ selectedDate: nextDate })
+    this.setData({ selectedDate: nextDate, nightNote: '', nightNoteDirty: false })
     this.showSnapshot(this.data.familyCode, nextDate)
     this.fetchRecords(nextDate, this.data.familyCode)
   },
@@ -196,6 +215,126 @@ Page({
     this.setData({ timerNote: e.detail.value })
   },
 
+  bindNightNoteInput(e) {
+    const value = e.detail.value
+    const savedNote = (this.data.summary.nightRating && this.data.summary.nightRating.note) || ''
+    this.setData({
+      nightNote: value,
+      nightNoteDirty: String(value || '').trim() !== String(savedNote || '').trim()
+    })
+  },
+
+  selectNightRating(e) {
+    const rating = e.currentTarget.dataset.rating
+    if (!sleepLog.getNightRatingMeta(rating)) return
+    return this.saveNightRating(rating)
+  },
+
+  saveNightNote() {
+    const current = this.data.summary.nightRating
+    if (!current || !current.rating) {
+      wx.showToast({ title: '请先选择 优 / 良 / 差', icon: 'none' })
+      return
+    }
+    return this.saveNightRating(current.rating)
+  },
+
+  saveNightRating(rating) {
+    if (this._savingOp) return
+    const meta = sleepLog.getNightRatingMeta(rating)
+    if (!meta) return
+    const familyCode = this.data.familyCode
+    const targetDate = this.data.selectedDate || this.data.today || dateUtil.todayStr()
+    const note = String(this.data.nightNote || '').trim()
+    const op = {}
+    this._savingOp = op
+    this.setData({ saving: true })
+    return wx.cloud.callFunction({
+      name: 'sleepRecord',
+      data: {
+        action: 'setNightRating',
+        familyCode,
+        data: { date: targetDate, rating, note }
+      }
+    }).then(res => {
+      if (this._savingOp === op) this._savingOp = null
+      if (!res.result || !res.result.success) {
+        throw new Error((res.result && res.result.error) || '保存失败')
+      }
+      pageSnapshot.invalidate('sleep')
+      if (!this.canRenderMutation(familyCode)) return
+      const savedDoc = {
+        _id: res.result._id || `night_${targetDate}`,
+        familyCode,
+        recordType: 'night_rating',
+        startDate: targetDate,
+        startTime: '',
+        endDate: '',
+        endTime: '',
+        durationMinutes: 0,
+        ongoing: false,
+        rating,
+        note
+      }
+      this._rawRecords = (this._rawRecords || [])
+        .filter(r => !(sleepLog.isNightRatingRecord(r) && r.startDate === targetDate))
+        .concat([savedDoc])
+      const unchangedDraft = this.data.selectedDate === targetDate && String(this.data.nightNote || '').trim() === note
+      this.setData({
+        saving: false,
+        summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
+        ...(unchangedDraft ? { nightNote: note, nightNoteDirty: false } : {})
+      })
+      wx.showToast({ title: `昨晚睡眠：${meta.label}`, icon: 'success' })
+      return this.fetchRecords(this.data.selectedDate, familyCode)
+    }).catch(err => {
+      if (this._savingOp === op) this._savingOp = null
+      console.error(err)
+      if (!this.canRenderMutation(familyCode)) return
+      this.setData({ saving: false })
+      wx.showToast({ title: err.message || '保存失败', icon: 'none' })
+    })
+  },
+
+  clearNightRating() {
+    if (this._savingOp || !this.data.summary.nightRating) return
+    const familyCode = this.data.familyCode
+    const targetDate = this.data.selectedDate || this.data.today || dateUtil.todayStr()
+    const op = {}
+    this._savingOp = op
+    this.setData({ saving: true })
+    return wx.cloud.callFunction({
+      name: 'sleepRecord',
+      data: {
+        action: 'clearNightRating',
+        familyCode,
+        data: { date: targetDate }
+      }
+    }).then(res => {
+      if (this._savingOp === op) this._savingOp = null
+      if (!res.result || !res.result.success) {
+        throw new Error((res.result && res.result.error) || '清除失败')
+      }
+      pageSnapshot.invalidate('sleep')
+      if (!this.canRenderMutation(familyCode)) return
+      this._rawRecords = (this._rawRecords || [])
+        .filter(r => !(sleepLog.isNightRatingRecord(r) && r.startDate === targetDate))
+      this.setData({
+        saving: false,
+        summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
+        ...(this.data.selectedDate === targetDate ? { nightNote: '', nightNoteDirty: false } : {})
+      })
+      wx.showToast({ title: '已清除昨晚评级', icon: 'none' })
+      return this.fetchRecords(this.data.selectedDate, familyCode)
+    }).catch(err => {
+      if (this._savingOp === op) this._savingOp = null
+      console.error(err)
+      if (!this.canRenderMutation(familyCode)) return
+      this.setData({ saving: false })
+      wx.showToast({ title: err.message || '清除失败', icon: 'none' })
+    })
+  },
+
   startSleep() {
     if (this._savingOp || this.data.ongoingSleep) return
     const familyCode = this.data.familyCode
@@ -217,6 +356,7 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '开始失败')
       }
+      pageSnapshot.invalidate('sleep')
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false, timerNote: '' })
       wx.showToast({ title: '已开始记录睡眠', icon: 'success' })
@@ -253,6 +393,7 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '结束失败')
       }
+      pageSnapshot.invalidate('sleep')
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       const mins = res.result.durationMinutes || 0
@@ -290,6 +431,7 @@ Page({
           if (!res.result || !res.result.success) {
             throw new Error((res.result && res.result.error) || '取消失败')
           }
+          pageSnapshot.invalidate('sleep')
           if (!this.canRenderMutation(familyCode)) return
           this.setData({ saving: false })
           wx.showToast({ title: '已取消', icon: 'none' })
@@ -516,6 +658,7 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '保存失败')
       }
+      pageSnapshot.invalidate('sleep')
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
       wx.showToast({ title: editingId ? '已更新' : '已补录', icon: 'success' })
@@ -553,6 +696,7 @@ Page({
           if (!res.result || !res.result.success) {
             throw new Error((res.result && res.result.error) || '删除失败')
           }
+          pageSnapshot.invalidate('sleep')
           if (!this.canRenderMutation(familyCode)) return
           this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
           wx.showToast({ title: '已删除', icon: 'success' })

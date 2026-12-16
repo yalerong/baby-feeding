@@ -18,6 +18,8 @@ const COLLECTIONS = [
   'families'
 ]
 
+const NIGHT_RATING_LABELS = { good: '优', fair: '良', poor: '差' }
+
 function readExportFile(filePath) {
   const text = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim()
   if (!text) return []
@@ -160,8 +162,15 @@ function buildMarkdownSummary(collections, familyCode, exportedAt) {
   }
 
   if (collections.sleep_records.length > 0) {
+    const nightRatings = collections.sleep_records.filter(r => r.recordType === 'night_rating')
+    const timed = collections.sleep_records.filter(r => r.recordType !== 'night_rating')
     lines.push('', '## 睡眠与小睡', '')
-    lines.push(`- 共 ${collections.sleep_records.length} 条记录`)
+    lines.push(`- 计时睡眠/小睡：共 ${timed.length} 条`)
+    if (nightRatings.length > 0) {
+      const counts = { good: 0, fair: 0, poor: 0 }
+      nightRatings.forEach(r => { if (counts[r.rating] !== undefined) counts[r.rating] += 1 })
+      lines.push(`- 夜间睡眠评级：共 ${nightRatings.length} 晚（优 ${counts.good} / 良 ${counts.fair} / 差 ${counts.poor}）`)
+    }
   }
 
   return lines.join('\n') + '\n'
@@ -210,9 +219,23 @@ function buildBackupOutputs(rawCollections, { familyCode = '', exportedAt = new 
       r => [r.date, r.time, r.familyCode, r.temperature ?? '', r.medicineName || '', r.dosage || '', r.symptoms || [], r.note || '']
     ),
     'sleep_records.csv': buildCsv(
-      ['入睡日期', '入睡时间', '醒来日期', '醒来时间', '时长(分钟)', '进行中', '家庭码', '备注'],
+      ['类型', '日期/入睡日期', '入睡时间', '醒来日期', '醒来时间', '时长(分钟)', '夜间评级', '进行中', '家庭码', '备注'],
       sorted.sleep_records,
-      r => [r.startDate, r.startTime, r.endDate || '', r.endTime || '', r.durationMinutes || 0, r.ongoing ? '是' : '否', r.familyCode, r.note || '']
+      r => {
+        const isNight = r.recordType === 'night_rating'
+        return [
+          isNight ? '夜间评级' : '计时小睡',
+          r.startDate,
+          isNight ? '' : (r.startTime || ''),
+          isNight ? '' : (r.endDate || ''),
+          isNight ? '' : (r.endTime || ''),
+          isNight ? '' : (r.durationMinutes || 0),
+          isNight ? (NIGHT_RATING_LABELS[r.rating] || r.rating || '') : '',
+          r.ongoing ? '是' : '否',
+          r.familyCode,
+          r.note || ''
+        ]
+      }
     ),
     'baby-summary.md': buildMarkdownSummary(sorted, familyCode, exportedAt)
   }
