@@ -217,6 +217,52 @@
   color: #3D8062;
 }
 
+.review-sleep {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #E1D4F0;
+}
+
+.review-sleep-head,
+.review-ratings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.review-sleep-link {
+  color: #69508D;
+  font-size: 24rpx;
+}
+
+.review-rating,
+.review-rating[disabled] {
+  flex: 1;
+  margin: 12rpx 0 0;
+  padding: 0;
+  line-height: 72rpx;
+  border-radius: 14rpx;
+  background: #fff;
+  color: #60467D;
+  font-size: 28rpx;
+}
+
+.review-rating.selected {
+  background: #69508D;
+  color: #fff;
+  font-weight: 600;
+}
+
+.review-sleep-note {
+  margin-top: 12rpx;
+  padding: 0 18rpx;
+  height: 68rpx;
+  border-radius: 12rpx;
+  background: #fff;
+  font-size: 26rpx;
+}
+
 .daily-review-actions {
   display: flex;
   align-items: center;

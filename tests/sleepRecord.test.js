@@ -293,6 +293,30 @@ test('sleepRecord cloud function supports start/stop, overnight ongoing list, va
   assert.strictEqual(docs.length, 2)
 })
 
+test('concurrent daily reviews keep the first night rating and its note, while the sleep page can still edit', async () => {
+  const { db, docs } = createFakeSleepDb({ missingInitially: true })
+  const fn = loadCloudFunction('cloudfunctions/sleepRecord/index.js', db)
+  const date = '2026-12-17'
+  const submit = (familyCode, rating, note) => fn.main({
+    action: 'createNightRating', familyCode, data: { date, rating, note }
+  })
+  const results = await Promise.all([submit('FAM-A', 'fair', '夜醒一次'), submit('FAM-A', 'poor', '')])
+  assert.strictEqual(results.filter(result => result.success).length, 1)
+  assert.strictEqual(docs.length, 1)
+  const winner = results.find(result => result.success).data
+  const conflict = results.find(result => !result.success).existing
+  assert.strictEqual(conflict._id, winner._id)
+  assert.strictEqual(conflict.rating, winner.rating)
+  assert.strictEqual(conflict.note, winner.note)
+  assert.strictEqual(docs[0].note, winner.note)
+  assert.ok((await submit('FAM-B', 'good', '')).success)
+  assert.strictEqual(docs.length, 2)
+  const edit = await fn.main({ action: 'setNightRating', familyCode: 'FAM-A', data: { date, rating: 'good', note: '更正' } })
+  assert.strictEqual(edit._id, winner._id)
+  assert.strictEqual(docs.length, 2)
+  assert.strictEqual(docs[0].note, '更正')
+})
+
 test('sleepRecord cloud function supports idempotent night sleep ratings with family isolation', async () => {
   const { db, docs, createdCollections } = createFakeSleepDb({ missingInitially: true })
   const fn = loadCloudFunction('cloudfunctions/sleepRecord/index.js', db)
