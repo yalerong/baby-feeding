@@ -42,7 +42,134 @@ function world(withRecommendation = true) {
   const result = rows => ({ result: { success: true, records: rows, prevFeeding: null, review: { confirmed: true }, supplementTaken: false } })
   return { page, today, snapshot, calls, updates, watchers, records, result, storage }
 }
+
+async function openReview(env) {
+  const yesterday = dateUtil.addDays(env.today, -1)
+  const pending = env.page.loadHomeSummary(env.today, env.today)
+  await flush()
+  const response = env.result([])
+  response.result.review = { confirmed: false, date: yesterday, records: [{ date: yesterday, time: '18:00', formula: 180 }] }
+  env.calls[0].resolve(response)
+  await flush()
+  const read = env.calls.find(call => call.name === 'sleepRecord')
+  assert.ok(read, 'unconfirmed daily review should load the wake-day rating')
+  assert.deepStrictEqual(read.data, { action: 'list', familyCode: 'HOME-A', startDate: env.today, endDateExclusive: dateUtil.addDays(env.today, 1) })
+  read.resolve({ result: { success: true, data: [{ recordType: 'night_rating', startDate: yesterday, rating: 'good' }] } })
+  await pending
+  await flush()
+  assert.strictEqual(env.page.data.dailyReview.rating, '')
+  assert.strictEqual(env.page.data.dailyReview.totalMilk, 180)
+  return yesterday
+}
+
+async function testReviewSleep() {
+  const env = world()
+  const { page, calls, snapshot } = env
+  const yesterday = await openReview(env)
+  page.viewReviewDay()
+  await flush()
+  assert.strictEqual(page.data.currentDate, yesterday)
+  page.selectReviewRating({ currentTarget: { dataset: { rating: 'fair' } } })
+  page.bindReviewNote({ detail: { value: '  夜醒一次  ' } })
+  snapshot.write('sleep', 'previous', [])
+  const submit = page.confirmDailyReview()
+  page.confirmDailyReview()
+  await flush()
+  const reads = calls.filter(c => c.name === 'sleepRecord' && c.data.action === 'list')
+  assert.strictEqual(reads.length, 1, 'the review only loads sleep once and writes with create-only semantics')
+  const saves = calls.filter(c => c.data.action === 'createNightRating')
+  assert.strictEqual(saves.length, 1)
+  assert.deepStrictEqual(saves[0].data, { action: 'createNightRating', familyCode: 'HOME-A', data: { date: env.today, rating: 'fair', note: '夜醒一次' } })
+  assert.ok(!calls.some(c => c.data.action === 'confirm'))
+  saves[0].resolve({ result: { success: true } })
+  await flush()
+  assert.strictEqual(snapshot.read('sleep', 'previous'), null)
+  const confirm = calls[calls.length - 1]
+  assert.strictEqual(confirm.name, 'dailyReview')
+  assert.deepStrictEqual(confirm.data, { action: 'confirm', familyCode: 'HOME-A', date: yesterday })
+  confirm.resolve({ result: { success: false, error: 'offline' } })
+  await submit
+  assert.ok(page.data.dailyReview.visible && page.data.dailyReview.saved)
+  const retry = page.confirmDailyReview()
+  await flush()
+  assert.strictEqual(calls.filter(c => c.data.action === 'createNightRating').length, 1)
+  assert.ok(!calls.some(c => c.data.action === 'setNightRating'))
+  assert.strictEqual(calls[calls.length - 1].data.action, 'confirm')
+  calls[calls.length - 1].resolve({ result: { success: true } })
+  await retry
+  assert.strictEqual(page.data.dailyReview.visible, false)
+  console.log('ok - review sleep belongs to the wake date and a retry only confirms yesterday once saved')
+
+  const existing = { recordType: 'night_rating', startDate: env.today, rating: 'poor', note: '凌晨醒了几次' }
+  const fallback = world()
+  fallback.page.refreshDailyReview()
+  fallback.calls[0].resolve({ result: { success: true, confirmed: false } })
+  await flush()
+  fallback.calls[1].resolve({ result: { success: true, data: [] } })
+  await flush()
+  fallback.calls[2].resolve({ result: { success: true, data: [existing] } })
+  await flush()
+  assert.strictEqual(fallback.page.data.dailyReview.note, existing.note)
+  assert.strictEqual(fallback.page.data.dailyReview.rating, existing.rating)
+  fallback.page.confirmDailyReview()
+  assert.strictEqual(fallback.calls[3].data.action, 'confirm')
+  assert.strictEqual(fallback.calls[3].data.date, yesterday)
+  console.log('ok - fallback daily review shows an existing sleep note without rewriting it')
+
+  const conflict = world()
+  await openReview(conflict)
+  conflict.snapshot.write('sleep', 'before-conflict', [])
+  conflict.page.selectReviewRating({ currentTarget: { dataset: { rating: 'good' } } })
+  const verifying = conflict.page.confirmDailyReview()
+  assert.strictEqual(conflict.calls[2].data.action, 'createNightRating')
+  conflict.calls[2].resolve({ result: { success: false, existing } })
+  await verifying
+  assert.strictEqual(conflict.snapshot.read('sleep', 'before-conflict'), null)
+  assert.strictEqual(conflict.page.data.dailyReview.note, existing.note)
+  assert.strictEqual(conflict.page.data.dailyReview.rating, 'poor')
+  assert.ok(conflict.page.data.dailyReview.saved && !conflict.page.data.dailyReview.saving)
+  assert.strictEqual(conflict.calls.length, 3, 'do not overwrite another caregiver or hide the review')
+  console.log('ok - the review surfaces a rating saved by family while the card was open')
+
+  const failed = world()
+  await openReview(failed)
+  let modal
+  wx.showModal = options => { modal = options }
+  failed.page.selectReviewRating({ currentTarget: { dataset: { rating: 'fair' } } })
+  const saving = failed.page.confirmDailyReview()
+  failed.calls[2].resolve({ result: { success: false, error: 'unknown action' } })
+  await saving
+  assert.ok(failed.page.data.dailyReview.visible && !failed.page.data.dailyReview.saving)
+  assert.strictEqual(failed.page.data.dailyReview.rating, 'fair')
+  assert.ok(!failed.calls.some(call => call.data.action === 'confirm'))
+  assert.strictEqual(modal.confirmText, '仅核对')
+  modal.success({ confirm: true })
+  assert.strictEqual(failed.calls[3].data.action, 'confirm')
+  console.log('ok - a failed sleep save keeps the selection and only skips by explicit choice')
+
+  const skip = world()
+  await openReview(skip)
+  wx.showModal = options => { modal = options }
+  skip.page.confirmDailyReview()
+  modal.success({ cancel: true })
+  assert.strictEqual(skip.calls.length, 2)
+  skip.page.confirmDailyReview()
+  modal.success({ confirm: true })
+  assert.strictEqual(skip.calls[2].data.action, 'confirm')
+  assert.ok(!skip.calls.some(call => ['setNightRating', 'createNightRating'].includes(call.data.action)))
+  console.log('ok - skipping sleep needs explicit confirmation and never creates a default rating')
+
+  const stale = world()
+  const reading = stale.page.showDailyReview(yesterday, [])
+  stale.page.onHide()
+  stale.calls[0].resolve({ result: { success: true, data: [existing] } })
+  await reading
+  assert.strictEqual(stale.page.data.dailyReview.note, '')
+  console.log('ok - a delayed rating cannot update the hidden home page')
+}
+
 async function main() {
+  await testReviewSleep()
   let env = world()
   const cached = [{ ...env.records[0], _id: 'cached', breastMilk: 60 }]
   const key = env.snapshot.key({ familyCode: 'HOME-A', date: env.today })

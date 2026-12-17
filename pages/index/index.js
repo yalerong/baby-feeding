@@ -5,6 +5,7 @@ const feedingAudit = require('../../utils/feedingAudit.js')
 const feedingReminderCache = require('../../utils/feedingReminderCache.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
 const dailyReviewError = require('../../utils/dailyReviewError.js')
+const sleepLog = require('../../utils/sleepLog.js')
 const { recordIcons } = require('../../utils/recordIcons.js')
 const recordPhotos = require('../../utils/recordPhotos.js')
 const vaccineAlert = require('../../utils/vaccineAlert.js')
@@ -14,6 +15,20 @@ const nowTimeStr = dateUtil.nowTimeStr
 
 const RECOMMENDATION_WINDOW_DAYS = 10
 const RECOMMENDATION_READY_TEXT = `根据过去 ${RECOMMENDATION_WINDOW_DAYS} 个完整日记录，白天与夜间分别计算`
+
+function emptyDailyReview() {
+  return { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 }
+}
+
+// 昨晚的评级按醒来当天保存，与当前正在查看的喂养日期无关。
+async function readReviewNight(familyCode, today) {
+  const { result } = await wx.cloud.callFunction({
+    name: 'sleepRecord',
+    data: { action: 'list', familyCode, startDate: today, endDateExclusive: dateUtil.addDays(today, 1) }
+  })
+  if (!result || !result.success || !Array.isArray(result.data)) throw new Error('读取睡眠评级失败')
+  return sleepLog.getNightRatingForDate(result.data, today)
+}
 
 function toTimestamp(dateStr, timeStr) {
   return dateUtil.toBeijingTimestamp(dateStr, timeStr)
@@ -56,13 +71,8 @@ Page({
       visible: false,
       text: ''
     },
-    dailyReview: {
-      visible: false,
-      date: '',
-      feedingCount: 0,
-      totalMilk: 0,
-      closePairCount: 0
-    },
+    dailyReview: emptyDailyReview(),
+    nightRatingOptions: sleepLog.NIGHT_RATING_OPTIONS,
     supplementReminder: {
       visible: false,
       day: 0,
@@ -111,14 +121,17 @@ Page({
     const dayChanged = Boolean(this.data.todayDate && this.data.todayDate !== today)
     if (familyCode !== this.data.familyCode || dayChanged) {
       this._dailyReviewRequestDate = ''
+      this.setData({ dailyReview: emptyDailyReview() })
       this.stopFeedingSync()
       this.stopSupplementSync()
+    } else if (this.data.dailyReview.visible) {
+      // 从睡眠页返回时重新核对云端状态，同一天尚未提交的选择仍保留。
+      this.setData({ dailyReview: { ...this.data.dailyReview, visible: false } })
     }
     if (familyCode !== this.data.familyCode) {
       this._prevFeedingByDate = {}
       this._recentHealthRecords = null
       this.setData({
-        dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 },
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
         healthAlert: { visible: false, isFever: false, title: '', desc: '' },
@@ -283,20 +296,8 @@ Page({
       if (reviewDate && result.review &&
         feedingAudit.getPreviousDayReviewDate(this.data.todayDate) === reviewDate) {
         this._dailyReviewSummarySeq = 0
-        if (result.review.confirmed) {
-          this.setData({ dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 } })
-        } else {
-          const review = feedingAudit.buildDailyReview(result.review.records || [])
-          this.setData({
-            dailyReview: {
-              visible: true,
-              date: reviewDate,
-              feedingCount: review.feedingCount,
-              totalMilk: review.totalMilk,
-              closePairCount: review.closePairs.length
-            }
-          })
-        }
+        if (result.review.confirmed) this.setData({ dailyReview: emptyDailyReview() })
+        else this.showDailyReview(reviewDate, result.review.records || [])
       }
     }).catch(err => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
@@ -794,7 +795,7 @@ Page({
     const current = () => this._homeActive !== false && generation === this._homeGeneration && familyCode === this.data.familyCode
     const reviewDate = feedingAudit.getPreviousDayReviewDate(this.data.todayDate)
     if (!reviewDate) {
-      this.setData({ dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 } })
+      this.setData({ dailyReview: emptyDailyReview() })
       return
     }
     if (this._dailyReviewRequestDate === reviewDate) return
@@ -807,7 +808,7 @@ Page({
       if (!current()) return null
       if (feedingAudit.getPreviousDayReviewDate(this.data.todayDate) !== reviewDate) return
       if (res.result && res.result.success && res.result.confirmed) {
-        this.setData({ dailyReview: { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 } })
+        this.setData({ dailyReview: emptyDailyReview() })
         return null
       }
       return wx.cloud.callFunction({
@@ -816,16 +817,7 @@ Page({
       })
     }).then(res => {
       if (!current() || !res || feedingAudit.getPreviousDayReviewDate(this.data.todayDate) !== reviewDate) return
-      const review = feedingAudit.buildDailyReview((res.result && res.result.data) || [])
-      this.setData({
-        dailyReview: {
-          visible: true,
-          date: reviewDate,
-          feedingCount: review.feedingCount,
-          totalMilk: review.totalMilk,
-          closePairCount: review.closePairs.length
-        }
-      })
+      this.showDailyReview(reviewDate, (res.result && res.result.data) || [])
     }).catch(err => {
       if (!current()) return
       this._dailyReviewRequestDate = ''
@@ -833,24 +825,116 @@ Page({
     })
   },
 
+  showDailyReview(date, records) {
+    const review = feedingAudit.buildDailyReview(records)
+    const previous = this.data.dailyReview
+    const draft = previous.date === date && !previous.saved ? previous : {}
+    this.setData({ dailyReview: {
+      visible: true, date, feedingCount: review.feedingCount,
+      totalMilk: review.totalMilk, closePairCount: review.closePairs.length,
+      rating: draft.rating || '', note: draft.note || '', saved: false
+    } })
+    return this.loadReviewSleep()
+  },
+
+  reviewGuard() {
+    const { familyCode, todayDate, dailyReview } = this.data
+    const generation = this._homeGeneration
+    return () => this._homeActive !== false && this._homeGeneration === generation &&
+      this.data.familyCode === familyCode && this.data.todayDate === todayDate &&
+      this.data.dailyReview.visible && this.data.dailyReview.date === dailyReview.date
+  },
+
+  async loadReviewSleep() {
+    const { familyCode, todayDate, dailyReview: review } = this.data
+    if (!review.visible || review.loading || review.saving) return
+    const current = this.reviewGuard()
+    this.setData({ dailyReview: { ...review, loading: true, loadFailed: false } })
+    try {
+      const night = await readReviewNight(familyCode, todayDate)
+      if (!current()) return
+      this.setData({ dailyReview: {
+        ...review, loading: false, loadFailed: false, saved: !!night,
+        rating: night ? night.rating : review.rating,
+        note: night ? night.note || '' : review.note
+      } })
+    } catch (err) {
+      if (current()) this.setData({ dailyReview: { ...review, loading: false, loadFailed: true } })
+    }
+  },
+
+  selectReviewRating(e) {
+    const { rating } = e.currentTarget.dataset
+    const review = this.data.dailyReview
+    if (review.saved || review.saving || !sleepLog.getNightRatingMeta(rating)) return
+    this.setData({ dailyReview: { ...review, rating } })
+  },
+
+  bindReviewNote(e) {
+    const review = this.data.dailyReview
+    if (!review.saved && !review.saving) this.setData({ dailyReview: { ...review, note: e.detail.value } })
+  },
+
   confirmDailyReview() {
-    const reviewDate = this.data.dailyReview.date
-    if (!reviewDate) return
-    wx.cloud.callFunction({
-      name: 'dailyReview',
-      data: { action: 'confirm', familyCode: this.data.familyCode, date: reviewDate }
-    }).then(res => {
-      if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'confirm failed')
-      this.setData({
-        dailyReview: {
-          ...this.data.dailyReview,
-          visible: false
-        }
-      })
-    }).catch(err => {
-      console.error(err)
-      wx.showToast({ title: dailyReviewError.formatDailyReviewError(err), icon: 'none' })
+    const { todayDate, dailyReview: review } = this.data
+    if (!review.visible || review.loading || review.saving) return
+    if (todayDate !== todayStr()) return this.onShow()
+    if (!review.rating || review.loadFailed) {
+      return this.promptReviewSkip(review.loadFailed ? '未能读取昨晚睡眠' : '还没记录昨晚睡眠')
+    }
+    return this.saveDailyReview(false)
+  },
+
+  promptReviewSkip(title) {
+    const current = this.reviewGuard()
+    wx.showModal({
+      title,
+      content: '可以返回填写，或仅核对奶量，稍后在「睡眠小睡」里补记。',
+      cancelText: '返回',
+      confirmText: '仅核对',
+      success: res => {
+        if (res.confirm && current()) this.saveDailyReview(true)
+      }
     })
+  },
+
+  async saveDailyReview(skipSleep) {
+    const { familyCode, todayDate, dailyReview: review } = this.data
+    if (!review.visible || review.saving || review.loading || todayDate !== todayStr()) return
+    const current = this.reviewGuard()
+    let savingSleep = !skipSleep && !review.saved
+    this.setData({ dailyReview: { ...review, saving: true } })
+    try {
+      if (savingSleep) {
+        const note = review.note.trim()
+        const { result } = await wx.cloud.callFunction({
+          name: 'sleepRecord',
+          data: { action: 'createNightRating', familyCode, data: { date: todayDate, rating: review.rating, note } }
+        })
+        const existing = result && result.existing
+        if (!result || (!result.success && !existing)) throw new Error('保存睡眠评级失败')
+        pageSnapshot.invalidate('sleep')
+        if (!current()) return
+        if (existing) {
+          this.setData({ dailyReview: { ...review, saving: false, saved: true, rating: existing.rating, note: existing.note || '' } })
+          wx.showToast({ title: '已有评级，请核对', icon: 'none' })
+          return
+        }
+        this.setData({ dailyReview: { ...review, saving: true, saved: true, note } })
+        savingSleep = false
+      }
+      const res = await wx.cloud.callFunction({
+        name: 'dailyReview',
+        data: { action: 'confirm', familyCode, date: review.date }
+      })
+      if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'confirm failed')
+      if (current()) this.setData({ dailyReview: emptyDailyReview() })
+    } catch (err) {
+      if (!current()) return
+      this.setData({ dailyReview: { ...this.data.dailyReview, saving: false } })
+      if (savingSleep) return this.promptReviewSkip('睡眠未保存，可返回重试')
+      wx.showToast({ title: dailyReviewError.formatDailyReviewError(err), icon: 'none' })
+    }
   },
 
   goAdd() {

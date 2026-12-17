@@ -405,7 +405,7 @@ exports.main = async event => {
       return { success: true }
     }
 
-    if (action === 'setNightRating') {
+    if (action === 'setNightRating' || action === 'createNightRating') {
       if (!data || !isValidDate(data.date)) {
         return { success: false, error: '请选择有效日期' }
       }
@@ -427,7 +427,18 @@ exports.main = async event => {
         updateBy: OPENID || '',
         updateTime: db.serverDate()
       }
-      await setDocWithCollectionInit(docId, record)
+      if (action === 'createNightRating') {
+        // 首页只补空缺，同一家庭同一天由唯一文档 ID 保证先写入的评级不会被覆盖。
+        try {
+          await addWithCollectionInit({ ...record, _id: docId })
+        } catch (err) {
+          const existing = await getOwnedRecord(docId, cleanFamily)
+          if (!existing.record) throw err
+          return { success: false, error: '昨晚睡眠已记录', existing: existing.record }
+        }
+      } else {
+        await setDocWithCollectionInit(docId, record)
+      }
       return { success: true, _id: docId, data: { _id: docId, ...record } }
     }
 
