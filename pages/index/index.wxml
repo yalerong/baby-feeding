@@ -211,6 +211,27 @@
     </view>
   </view>
 
+  <!-- 今日日常调理打卡（仅开启首页提醒且查看今日时展示，停药后可随时关闭） -->
+  <view wx:if="{{currentDate === todayDate && dailyCareCard.visible}}" class="card daily-care-card">
+    <view class="daily-care-head">
+      <text class="daily-care-title">💊 今日日常调理</text>
+      <text class="daily-care-manage" bindtap="goDailyCare">记录与对照 ›</text>
+    </view>
+    <view class="daily-care-row" wx:for="{{dailyCareCard.items}}" wx:key="name">
+      <view class="daily-care-copy">
+        <view class="daily-care-name">{{item.name}}</view>
+        <view class="daily-care-status {{item.taken ? 'taken' : ''}}">{{item.statusText}}</view>
+      </view>
+      <button
+        class="daily-care-btn {{item.taken ? 'taken' : ''}}"
+        disabled="{{dailyCareSaving}}"
+        data-name="{{item.name}}"
+        data-dosage="{{item.suggestedDosage}}"
+        bindtap="quickLogDailyCare"
+      >{{item.actionText}}</button>
+    </view>
+  </view>
+
   <!-- 添加按钮 -->
   <view wx:if="{{currentDate === todayDate && supplementReminder.visible}}" class="card supplement-card">
     <view class="supplement-left">
@@ -230,6 +251,10 @@
   <button class="btn-primary" bindtap="goAdd">🍼 添加详细记录</button>
   <button class="btn-secondary" bindtap="goBatch">📋 批量补录历史数据</button>
   <view class="home-tools-row">
+    <view class="home-tool-btn" bindtap="goDailyCare">
+      <text class="home-tool-icon">💊</text>
+      <text class="home-tool-text">日常调理</text>
+    </view>
     <view class="home-tool-btn" bindtap="goHealth">
       <text class="home-tool-icon">🌡️</text>
       <text class="home-tool-text">发热用药</text>

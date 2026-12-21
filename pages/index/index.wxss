@@ -794,31 +794,119 @@
   flex-shrink: 0;
 }
 
+.daily-care-card {
+  background: linear-gradient(135deg, #F3FBF6 0%, #E7F6EC 100%);
+  border: 2rpx solid #C8E7D2;
+  padding: 22rpx 26rpx;
+}
+
+.daily-care-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14rpx;
+}
+
+.daily-care-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2E6B47;
+}
+
+.daily-care-manage {
+  font-size: 24rpx;
+  color: #4F8F68;
+}
+
+.daily-care-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+  padding: 12rpx 0;
+  border-top: 1rpx solid rgba(118, 195, 147, 0.22);
+}
+
+.daily-care-row:first-of-type {
+  border-top: none;
+  padding-top: 2rpx;
+}
+
+.daily-care-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.daily-care-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333;
+}
+
+.daily-care-status {
+  font-size: 22rpx;
+  color: #B86238;
+  margin-top: 4rpx;
+}
+
+.daily-care-status.taken {
+  color: #2E8753;
+}
+
+.daily-care-btn {
+  margin: 0;
+  padding: 0 20rpx;
+  min-width: 136rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  border-radius: 14rpx;
+  background: #76C393;
+  color: #fff;
+  font-size: 24rpx;
+  flex-shrink: 0;
+  box-shadow: 0 3rpx 8rpx rgba(118, 195, 147, 0.24);
+}
+
+.daily-care-btn.taken {
+  background: #fff;
+  color: #3D7A56;
+  border: 1rpx solid #9FD4B4;
+  box-shadow: none;
+}
+
+.daily-care-btn::after {
+  border: none;
+}
+
 .home-tools-row {
   display: flex;
-  gap: 18rpx;
+  gap: 14rpx;
   margin-top: 20rpx;
 }
 
 .home-tool-btn {
   flex: 1;
+  min-width: 0;
   background: #fff;
   border: 2rpx solid #E5EFE8;
   border-radius: 20rpx;
   height: 84rpx;
+  padding: 0 8rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10rpx;
+  gap: 6rpx;
   box-shadow: 0 4rpx 12rpx rgba(118, 195, 147, 0.08);
 }
 
 .home-tool-icon {
-  font-size: 32rpx;
+  font-size: 28rpx;
+  flex-shrink: 0;
 }
 
 .home-tool-text {
-  font-size: 28rpx;
+  font-size: 26rpx;
   color: #4A6F58;
   font-weight: 500;
+  white-space: nowrap;
 }

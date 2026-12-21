@@ -1,0 +1,152 @@
+<view class="container">
+  <!-- 首页打卡开关卡（吃药期间打开，停药后随时关闭，全家同步） -->
+  <view class="card plan-card">
+    <view class="plan-head">
+      <view class="plan-copy">
+        <view class="plan-title">🏠 首页每日打卡提醒</view>
+        <view class="plan-sub">{{plan.homeReminderEnabled ? '吃药期间在首页一键打卡，停药后可随时关闭' : '关闭时不占首页空间，可随时在此开启'}}</view>
+      </view>
+      <switch checked="{{plan.homeReminderEnabled}}" color="#76C393" disabled="{{planSaving}}" bindchange="toggleHomeReminder" />
+    </view>
+    <view class="plan-items" wx:if="{{plan.homeReminderEnabled}}">
+      <view class="plan-items-label">首页展示项目（可多选，最多 5 项）：</view>
+      <view class="chip-wrap">
+        <view
+          wx:for="{{homeItemOptions}}"
+          wx:key="name"
+          class="chip {{item.selected ? 'active' : ''}}"
+          data-name="{{item.name}}"
+          bindtap="toggleHomeItem"
+        >{{item.name}}{{item.selected ? ' ✓' : ''}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 快速登记 / 编辑表单 -->
+  <view class="card form-card">
+    <view class="form-head">
+      <text class="form-title">{{editingId ? '✎ 编辑调理记录' : '💊 登记日常调理 / 用药'}}</text>
+      <text class="form-cancel" wx:if="{{editingId}}" bindtap="cancelEdit">取消编辑</text>
+    </view>
+
+    <view class="datetime-row">
+      <picker mode="date" value="{{formDate}}" end="{{today}}" bindchange="bindDateChange">
+        <view class="picker-pill">📅 {{formDate}}</view>
+      </picker>
+      <picker mode="time" value="{{formTime}}" bindchange="bindTimeChange">
+        <view class="picker-pill">🕒 {{formTime}}</view>
+      </picker>
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">项目（默认自动带出上次剂量）</view>
+      <view class="chip-wrap">
+        <view
+          wx:for="{{carePresets}}"
+          wx:key="name"
+          class="chip {{formItem === item.name ? 'active' : ''}}"
+          data-name="{{item.name}}"
+          bindtap="selectItemPreset"
+        >{{item.name}}</view>
+      </view>
+      <input class="field-input" placeholder="也可手动输入其他长期用药/调理项" maxlength="30" value="{{formItem}}" bindinput="bindItemInput" />
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">剂量</view>
+      <view class="chip-wrap" wx:if="{{dosageChips.length > 0}}">
+        <view
+          wx:for="{{dosageChips}}"
+          wx:key="*this"
+          class="chip dose-chip {{formDosage === item ? 'active' : ''}}"
+          data-dosage="{{item}}"
+          bindtap="selectDosageChip"
+        >{{item}}</view>
+      </view>
+      <input class="field-input" placeholder="如 5ml、2.5ml、1袋（选填）" maxlength="30" value="{{formDosage}}" bindinput="bindDosageInput" />
+    </view>
+
+    <view class="field-block">
+      <view class="field-label">备注</view>
+      <input class="field-input" placeholder="如：兑温水喝完、减量观察、餐后服用" maxlength="200" value="{{formNote}}" bindinput="bindNoteInput" />
+    </view>
+
+    <view class="form-actions">
+      <button class="btn-primary save-btn" disabled="{{saving}}" bindtap="saveRecord">{{editingId ? '保存修改' : '✓ 登记本次服用'}}</button>
+      <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving}}" bindtap="deleteRecord">删除</button>
+    </view>
+  </view>
+
+  <!-- 服药 vs 排便对照时间线 -->
+  <view class="card">
+    <view class="timeline-head">
+      <view>
+        <view class="list-title">📋 服药与排便对照</view>
+        <view class="timeline-range-row">
+          <text class="range-pill {{timelineDays === 14 ? 'active' : ''}}" data-days="14" bindtap="setTimelineDays">近 14 天</text>
+          <text class="range-pill {{timelineDays === 30 ? 'active' : ''}}" data-days="30" bindtap="setTimelineDays">近 30 天</text>
+        </view>
+      </view>
+      <button class="copy-btn" bindtap="copyFollowupSummary">复制复诊摘要</button>
+    </view>
+
+    <block wx:if="{{timeline.length > 0}}">
+      <view class="day-row" wx:for="{{timeline}}" wx:key="date">
+        <view class="day-head">
+          <text class="day-date">{{item.isToday ? '今天' : item.shortDate}}</text>
+          <text class="stool-badge tone-{{item.stoolTone}}">{{item.stoolLabel}}</text>
+        </view>
+        <view class="day-cares" wx:if="{{item.careItems.length > 0}}">
+          <view
+            class="care-entry {{editingId === care._id ? 'editing' : ''}}"
+            wx:for="{{item.careItems}}"
+            wx:for-item="care"
+            wx:key="_id"
+            data-id="{{care._id}}"
+            bindtap="startEdit"
+          >
+            <view class="care-entry-main">
+              <text class="care-time">{{care.time}}</text>
+              <text class="care-name">{{care.itemName}}</text>
+              <text class="care-dose" wx:if="{{care.dosage}}">{{care.dosage}}</text>
+            </view>
+            <view class="care-entry-right">
+              <text class="care-note" wx:if="{{care.note}}">{{care.note}}</text>
+              <text class="care-arrow">›</text>
+            </view>
+          </view>
+        </view>
+        <view class="day-no-care" wx:else>当日未登记调理用药</view>
+      </view>
+    </block>
+    <view wx:else class="empty-tip">
+      <text class="empty-emoji">🧪</text>
+      {{loading ? '加载中...' : '暂无日常调理记录，登记后会自动和每日大便性状对照展示'}}
+    </view>
+  </view>
+
+  <!-- 更早记录 -->
+  <view class="card" wx:if="{{olderRecords.length > 0}}">
+    <view class="older-head">
+      <text class="list-title">更早记录</text>
+      <text class="list-count">{{olderRecords.length}} 条（点击可编辑）</text>
+    </view>
+    <view
+      class="care-entry {{editingId === item._id ? 'editing' : ''}}"
+      wx:for="{{olderRecords}}"
+      wx:key="_id"
+      data-id="{{item._id}}"
+      bindtap="startEdit"
+    >
+      <view class="care-entry-main">
+        <text class="care-time">{{item.shortDate}} {{item.time}}</text>
+        <text class="care-name">{{item.itemName}}</text>
+        <text class="care-dose" wx:if="{{item.dosage}}">{{item.dosage}}</text>
+      </view>
+      <view class="care-entry-right">
+        <text class="care-note" wx:if="{{item.note}}">{{item.note}}</text>
+        <text class="care-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>

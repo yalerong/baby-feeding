@@ -180,6 +180,10 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
       { recordType: 'night_rating', startDate: '2026-12-15', rating: 'good', note: '睡到 6 点半', ongoing: false },
       { recordType: 'night_rating', startDate: '2026-12-14', rating: 'poor', note: '夜醒多次', ongoing: false },
       { startDate: '2026-12-15', startTime: '10:00', endDate: '2026-12-15', endTime: '11:30', durationMinutes: 90, ongoing: false }
+    ],
+    dailyCareRecords: [
+      { date: '2026-12-10', time: '08:30', itemName: '乳果糖', dosage: '5ml' },
+      { date: '2026-12-14', time: '08:30', itemName: '乳果糖', dosage: '2.5ml' }
     ]
   })
   assert.ok(text.includes('体重：9.2 kg'))
@@ -195,6 +199,8 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
   assert.ok(text.includes('优 1 / 良 0 / 差 1'))
   assert.ok(text.includes('12-14：夜醒多次'))
   assert.ok(text.includes('白天小睡：近 7 天窗口有记录 1 天'))
+  assert.ok(text.includes('【八、近 14 天日常调理用药】'))
+  assert.ok(text.includes('乳果糖：服用 2 天 / 共 2 次（剂量：5ml → 2.5ml）'))
 })
 
 test('growth page copyCheckupSummary degrades cleanly when optional cloud functions fail', async () => {

@@ -10,6 +10,7 @@ const { recordIcons } = require('../../utils/recordIcons.js')
 const recordPhotos = require('../../utils/recordPhotos.js')
 const vaccineAlert = require('../../utils/vaccineAlert.js')
 const healthLog = require('../../utils/healthLog.js')
+const dailyCare = require('../../utils/dailyCare.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 
@@ -98,6 +99,11 @@ Page({
       title: '',
       desc: ''
     },
+    dailyCareCard: {
+      visible: false,
+      items: []
+    },
+    dailyCareSaving: false,
     todayStats: {
       count: 0,
       total: 0,
@@ -121,7 +127,11 @@ Page({
     const dayChanged = Boolean(this.data.todayDate && this.data.todayDate !== today)
     if (familyCode !== this.data.familyCode || dayChanged) {
       this._dailyReviewRequestDate = ''
-      this.setData({ dailyReview: emptyDailyReview() })
+      this._dailyCareState = null
+      this.setData({
+        dailyReview: emptyDailyReview(),
+        dailyCareCard: { visible: false, items: [] }
+      })
       this.stopFeedingSync()
       this.stopSupplementSync()
     } else if (this.data.dailyReview.visible) {
@@ -131,6 +141,7 @@ Page({
     if (familyCode !== this.data.familyCode) {
       this._prevFeedingByDate = {}
       this._recentHealthRecords = null
+      this._dailyCareSavingOp = null
       this.setData({
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
@@ -146,6 +157,7 @@ Page({
       familyCode,
       todayDate: today,
       currentDate,
+      dailyCareSaving: !!this._dailyCareSavingOp,
       cryAlertTemplateId: getApp().globalData.cryAlertTemplateId || ''
     })
 
@@ -219,6 +231,7 @@ Page({
     const reviewDate = feedingAudit.getPreviousDayReviewDate(today) || ''
     const vaccineAlertUntil = today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
     const recentHealthSince = today ? dateUtil.addDays(today, -1) : ''
+    const dailyCareDate = today || ''
 
     const cacheKey = feedingReminderCache.getKey(familyCode, today)
     const cachedRecommendation = wx.getStorageSync(cacheKey)
@@ -248,7 +261,7 @@ Page({
       return pending
     }
     if (this._homeSummaryUnavailable) return fallback()
-    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName, vaccineAlertUntil, recentHealthSince })
+    const pendingKey = pageSnapshot.key({ operation: 'homeSummary', familyCode, date, reviewDate, supplementName, vaccineAlertUntil, recentHealthSince, dailyCareDate })
     return pageSnapshot.fetch('home', pendingKey, () => wx.cloud.callFunction({
       name: 'homeSummary',
       data: {
@@ -258,7 +271,8 @@ Page({
         supplementName,
         recommendation: null,
         ...(vaccineAlertUntil ? { vaccineAlertUntil } : {}),
-        ...(recentHealthSince ? { recentHealthSince } : {})
+        ...(recentHealthSince ? { recentHealthSince } : {}),
+        ...(dailyCareDate ? { dailyCareDate } : {})
       }
     })).then(res => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
@@ -291,6 +305,22 @@ Page({
       if (recentHealthSince && Array.isArray(result.recentHealthRecords) && this.data.todayDate === today) {
         this._recentHealthRecords = result.recentHealthRecords
         this.setData({ healthAlert: healthLog.buildRecentHealthBanner(result.recentHealthRecords) })
+      }
+
+      if (dailyCareDate && result.dailyCare && typeof result.dailyCare === 'object' && this.data.todayDate === today) {
+        this._dailyCareState = {
+          plan: result.dailyCare.plan,
+          todayRecords: Array.isArray(result.dailyCare.todayRecords) ? result.dailyCare.todayRecords.slice() : [],
+          recentRecords: Array.isArray(result.dailyCare.recentRecords) ? result.dailyCare.recentRecords.slice() : []
+        }
+        this.setData({
+          dailyCareCard: dailyCare.buildHomeDailyCareCard({
+            plan: this._dailyCareState.plan,
+            todayRecords: this._dailyCareState.todayRecords,
+            recentRecords: this._dailyCareState.recentRecords,
+            today
+          })
+        })
       }
 
       if (reviewDate && result.review &&
@@ -979,6 +1009,79 @@ Page({
 
   goBatch() {
     wx.navigateTo({ url: '/pages/batch/batch' })
+  },
+
+  goDailyCare() {
+    wx.navigateTo({ url: '/pages/dailyCare/dailyCare' })
+  },
+
+  quickLogDailyCare(e) {
+    if (this._dailyCareSavingOp) return
+    const { name, dosage } = (e && e.currentTarget && e.currentTarget.dataset) || {}
+    if (!name) return
+    const familyCode = this.data.familyCode
+    const saveDate = todayStr()
+    const saveTime = nowTimeStr()
+    const cleanDosage = dosage ? String(dosage).trim() : ''
+    const op = {}
+    this._dailyCareSavingOp = op
+    this.setData({ dailyCareSaving: true })
+    return wx.cloud.callFunction({
+      name: 'dailyCare',
+      data: {
+        action: 'add',
+        familyCode,
+        data: {
+          date: saveDate,
+          time: saveTime,
+          itemName: name,
+          dosage: cleanDosage,
+          note: ''
+        }
+      }
+    }).then(res => {
+      if (this._dailyCareSavingOp === op) this._dailyCareSavingOp = null
+      if (!res.result || !res.result.success) {
+        throw new Error((res.result && res.result.error) || '打卡失败')
+      }
+      pageSnapshot.invalidate('dailyCare')
+      if (this._homeActive === false || this.data.familyCode !== familyCode) return
+      this.setData({ dailyCareSaving: false })
+      wx.showToast({ title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
+      if (saveDate !== this.data.todayDate) {
+        this.onShow()
+        return
+      }
+      if (this._dailyCareState) {
+        const added = {
+          _id: res.result._id || `local_${Date.now()}`,
+          date: saveDate,
+          time: saveTime,
+          itemName: name,
+          dosage: cleanDosage
+        }
+        if (!this._dailyCareState.todayRecords.some(r => r._id === added._id)) {
+          this._dailyCareState.todayRecords.push(added)
+        }
+        if (!this._dailyCareState.recentRecords.some(r => r._id === added._id)) {
+          this._dailyCareState.recentRecords.push(added)
+        }
+        this.setData({
+          dailyCareCard: dailyCare.buildHomeDailyCareCard({
+            plan: this._dailyCareState.plan,
+            todayRecords: this._dailyCareState.todayRecords,
+            recentRecords: this._dailyCareState.recentRecords,
+            today: saveDate
+          })
+        })
+      }
+    }).catch(err => {
+      if (this._dailyCareSavingOp === op) this._dailyCareSavingOp = null
+      console.error(err)
+      if (this._homeActive === false || this.data.familyCode !== familyCode) return
+      this.setData({ dailyCareSaving: false })
+      wx.showToast({ title: err.message || '打卡失败', icon: 'none' })
+    })
   },
 
   goHealth() {

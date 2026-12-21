@@ -91,18 +91,94 @@ async function fetchRecentHealth(familyCode, recentHealthSince) {
   }
 }
 
+function addDaysUtc(dateStr, days) {
+  const parts = String(dateStr || '').split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return ''
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+function isCollectionMissing(err) {
+  const code = err && (err.errCode || err.code)
+  const text = String((err && (err.errMsg || err.message)) || '')
+  return code === -502005 || code === 'DATABASE_COLLECTION_NOT_EXIST' || /collection.*not exist/i.test(text)
+}
+
+function normalizeDailyCareItems(items) {
+  const seen = new Set()
+  const out = []
+  if (Array.isArray(items)) {
+    for (const raw of items) {
+      const clean = String(raw == null ? '' : raw).trim().slice(0, 30)
+      if (!clean || seen.has(clean)) continue
+      seen.add(clean)
+      out.push(clean)
+      if (out.length >= 5) break
+    }
+  }
+  return out.length > 0 ? out : ['乳果糖']
+}
+
+async function fetchDailyCare(familyCode, dailyCareDate) {
+  if (!dailyCareDate) return null
+  try {
+    let plan = { homeReminderEnabled: false, homeItems: ['乳果糖'] }
+    try {
+      const famRes = await db.collection('families').where({ familyCode }).limit(1).get()
+      const rawPlan = famRes.data && famRes.data[0] && famRes.data[0].dailyCarePlan
+      if (rawPlan && typeof rawPlan === 'object') {
+        plan = {
+          homeReminderEnabled: Boolean(rawPlan.homeReminderEnabled),
+          homeItems: normalizeDailyCareItems(rawPlan.homeItems)
+        }
+      }
+    } catch (err) {
+      if (!isCollectionMissing(err)) throw err
+    }
+    if (!plan.homeReminderEnabled) {
+      return { plan, todayRecords: [], recentRecords: [] }
+    }
+    const since = addDaysUtc(dailyCareDate, -29) || dailyCareDate
+    let recent = []
+    try {
+      recent = await fetchAllRecords(db.collection('daily_care_records'), {
+        familyCode,
+        date: _.gte(since).and(_.lte(dailyCareDate))
+      })
+    } catch (err) {
+      if (!isCollectionMissing(err)) throw err
+    }
+    const slim = recent.map(item => ({
+      _id: item._id,
+      date: item.date,
+      time: item.time,
+      itemName: item.itemName,
+      dosage: item.dosage || ''
+    }))
+    return {
+      plan,
+      todayRecords: slim.filter(item => item.date === dailyCareDate),
+      recentRecords: slim
+    }
+  } catch (err) {
+    console.error(err)
+    return null
+  }
+}
+
 exports.main = async event => {
-  const { familyCode, date, reviewDate, supplementName, recommendation, vaccineAlertUntil, recentHealthSince } = event
+  const { familyCode, date, reviewDate, supplementName, recommendation, vaccineAlertUntil, recentHealthSince, dailyCareDate } = event
   if (!familyCode || !date) return { success: false, error: 'familyCode/date required' }
 
   try {
-    const [day, review, supplementTaken, recommendationRecords, upcomingVaccines, recentHealthRecords] = await Promise.all([
+    const [day, review, supplementTaken, recommendationRecords, upcomingVaccines, recentHealthRecords, dailyCare] = await Promise.all([
       fetchDayRecords(familyCode, date),
       fetchReview(familyCode, reviewDate),
       fetchSupplementTaken(familyCode, date, supplementName),
       fetchRecommendationRecords(familyCode, recommendation),
       fetchUpcomingVaccines(familyCode, vaccineAlertUntil),
-      fetchRecentHealth(familyCode, recentHealthSince)
+      fetchRecentHealth(familyCode, recentHealthSince),
+      fetchDailyCare(familyCode, dailyCareDate)
     ])
     return {
       success: true,
@@ -112,7 +188,8 @@ exports.main = async event => {
       supplementTaken,
       recommendationRecords,
       upcomingVaccines,
-      recentHealthRecords
+      recentHealthRecords,
+      dailyCare
     }
   } catch (err) {
     console.error(err)
