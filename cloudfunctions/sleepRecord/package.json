@@ -4,7 +4,8 @@
   "description": "Sleep and nap tracking with start/stop timer and manual records",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "4.0.2"
+    "wx-server-sdk": "4.0.2",
+    "sax": "1.8.1"
   },
   "overrides": {
     "sax": "1.8.1"
