@@ -9,23 +9,28 @@ const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 
 async function fetchAll(conditions) {
   const records = []
-  let skip = 0
+  let cursor = null
   while (true) {
+    // 按上一页末条的完整降序键续读；前面的记录增删不会令分页边界错位。
+    const query = cursor ? _.and([conditions, _.or([
+      { date: _.lt(cursor.date) },
+      { date: cursor.date, time: _.lt(cursor.time) },
+      { date: cursor.date, time: cursor.time, _id: _.lt(cursor._id) }
+    ])]) : conditions
     const res = await db.collection('feeding_records')
-      .where(conditions)
+      .where(query)
       .field({ date: true, time: true, _id: true, breastMilk: true, formula: true, waterMl: true, stool: true, solidFood: true, solidFoodGrams: true })
       .orderBy('date', 'desc')
       .orderBy('time', 'desc')
-      // 同一天同一分钟可能有多条记录，补 _id 作为最终排序键，避免翻页时重复或漏记录
       .orderBy('_id', 'desc')
-      .skip(skip)
       .limit(PAGE_SIZE)
       .get()
     const batch = res.data || []
     records.push(...batch)
     if (batch.length < PAGE_SIZE) break
-    skip += PAGE_SIZE
-    if (skip > 50000) break
+    const last = batch[batch.length - 1]
+    if (!last._id || (cursor && cursor._id === last._id)) throw new Error('统计分页无法继续')
+    cursor = last
   }
   return records
 }

@@ -11,6 +11,7 @@ const recordPhotos = require('../../utils/recordPhotos.js')
 const vaccineAlert = require('../../utils/vaccineAlert.js')
 const healthLog = require('../../utils/healthLog.js')
 const dailyCare = require('../../utils/dailyCare.js')
+const { createRequestId } = require('../../utils/requestId.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 
@@ -53,6 +54,7 @@ Page({
     records: [],
     quickFormula: '',
     quickWaterMl: '',
+    quickRetryAt: '',
     quickSaving: false,
     // 哭声提醒已下线：入口默认关闭，恢复时改成 true
     cryAlertEnabled: false,
@@ -129,6 +131,7 @@ Page({
       this._dailyReviewRequestDate = ''
       this._dailyCareState = null
       this._dailyCareLocalAdds = []
+      this._careRetries = null
       this.setData({
         dailyReview: emptyDailyReview(),
         dailyCareCard: { visible: false, items: [] }
@@ -141,10 +144,12 @@ Page({
     }
     if (familyCode !== this.data.familyCode) {
       this._prevFeedingByDate = {}
+      this._quickRequest = null
       this._recentHealthRecords = null
       this._dailyCareSavingOp = null
       this._dailyCareMutationRev = 0
       this.setData({
+        quickRetryAt: '', quickFormula: '', quickWaterMl: '', quickSaving: false,
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
         healthAlert: { visible: false, isFever: false, title: '', desc: '' },
@@ -163,6 +168,9 @@ Page({
       cryAlertTemplateId: getApp().globalData.cryAlertTemplateId || ''
     })
 
+    if (this.data.dailyCareCard.visible) {
+      this.setData({ dailyCareCard: { visible: false, items: [], syncing: true } })
+    }
     this.loadHomeSummary(currentDate, today)
     this.refreshBaby(today)
     this.startSinceTimer()
@@ -256,6 +264,7 @@ Page({
     if (!hasRecommendationCache) this.loadFeedingReminderRecommendation()
     const fallback = () => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
+      this.markCareUnavailable()
       if (this._dailyReviewRequestDate === reviewDate) this._dailyReviewRequestDate = ''
       this._dailyReviewSummarySeq = 0
       this._suppressSupplementFetch = false
@@ -310,7 +319,7 @@ Page({
         this.setData({ healthAlert: healthLog.buildRecentHealthBanner(result.recentHealthRecords) })
       }
 
-      if (dailyCareDate && result.dailyCare && typeof result.dailyCare === 'object' && this.data.todayDate === today) {
+      if (dailyCareDate && result.dailyCare && Array.isArray(result.dailyCare.todayRecords) && this.data.todayDate === today) {
         const todayRecords = Array.isArray(result.dailyCare.todayRecords) ? result.dailyCare.todayRecords.slice() : []
         const recentRecords = Array.isArray(result.dailyCare.recentRecords) ? result.dailyCare.recentRecords.slice() : []
         const localAdds = (this._dailyCareLocalAdds || []).filter(entry =>
@@ -334,6 +343,8 @@ Page({
             today
           })
         })
+      } else if (dailyCareDate && this.data.todayDate === today) {
+        this.markCareUnavailable()
       }
 
       if (reviewDate && result.review &&
@@ -690,6 +701,10 @@ Page({
   },
 
   fetchRecords(date) {
+    // 翻日会令上一轮首页汇总失效，回到今天时接续读取，避免打卡卡片一直等待。
+    if (date === this.data.todayDate && this.data.dailyCareCard.syncing) {
+      return this.loadHomeSummary(date, date)
+    }
     if (this._dailyReviewSummarySeq) {
       this._dailyReviewRequestDate = ''
       this._dailyReviewSummarySeq = 0
@@ -1028,15 +1043,28 @@ Page({
     wx.navigateTo({ url: '/pages/dailyCare/dailyCare' })
   },
 
+  markCareUnavailable() {
+    this._dailyCareState = null
+    this.setData({ dailyCareCard: { visible: false, items: [], unavailable: true } })
+  },
+
+  retryDailyCare() {
+    this.loadHomeSummary(this.data.currentDate, this.data.todayDate)
+  },
+
   quickLogDailyCare(e) {
     if (this._dailyCareSavingOp) return
     const { name, dosage } = (e && e.currentTarget && e.currentTarget.dataset) || {}
-    if (!name) return
+    const item = this.data.dailyCareCard.items.find(entry => entry.name === name)
+    if (!item || !this.data.dailyCareCard.visible) return
     const familyCode = this.data.familyCode
     const saveDate = todayStr()
-    const saveTime = nowTimeStr()
+    if (saveDate !== this.data.todayDate) return this.onShow()
     const cleanDosage = dosage ? String(dosage).trim() : ''
-    const op = {}
+    const retries = this._careRetries || (this._careRetries = new Map())
+    const key = JSON.stringify([name, cleanDosage, item.takenCount])
+    const op = retries.get(key) || { requestId: createRequestId(), time: nowTimeStr() }
+    retries.set(key, op)
     this._dailyCareSavingOp = op
     this.setData({ dailyCareSaving: true })
     return wx.cloud.callFunction({
@@ -1044,9 +1072,11 @@ Page({
       data: {
         action: 'add',
         familyCode,
+        first: !item.taken,
+        requestId: op.requestId,
         data: {
           date: saveDate,
-          time: saveTime,
+          time: op.time,
           itemName: name,
           dosage: cleanDosage,
           note: ''
@@ -1057,23 +1087,25 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '打卡失败')
       }
+      retries.delete(key)
       pageSnapshot.invalidate('dailyCare')
-      if (this._homeActive === false || this.data.familyCode !== familyCode) return
-      this.setData({ dailyCareSaving: false })
-      wx.showToast({ title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
-      if (saveDate !== this.data.todayDate) {
-        this.onShow()
-        return
-      }
-      const added = {
+      pageSnapshot.invalidate('home')
+      if (this.data.familyCode !== familyCode) return
+      const added = res.result.existing || {
         _id: res.result._id || `local_${Date.now()}`,
         date: saveDate,
-        time: saveTime,
+        time: op.time,
         itemName: name,
         dosage: cleanDosage
       }
       const rev = this._dailyCareMutationRev = (this._dailyCareMutationRev || 0) + 1
       this._dailyCareLocalAdds = (this._dailyCareLocalAdds || []).concat([{ rev, record: added }])
+      if (this._homeActive === false) return
+      this.setData({ dailyCareSaving: false })
+      if (saveDate !== this.data.todayDate) return this.onShow()
+      wx.showToast(res.result.existing
+        ? { title: '已登记，未重复添加', icon: 'none' }
+        : { title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
       if (this._dailyCareState) {
         if (!this._dailyCareState.todayRecords.some(r => r._id === added._id)) {
           this._dailyCareState.todayRecords.push(added)
@@ -1094,8 +1126,10 @@ Page({
       if (this._dailyCareSavingOp === op) this._dailyCareSavingOp = null
       console.error(err)
       if (this._homeActive === false || this.data.familyCode !== familyCode) return
-      this.setData({ dailyCareSaving: false })
-      wx.showToast({ title: err.message || '打卡失败', icon: 'none' })
+      const card = this.data.dailyCareCard
+      const items = card.items.map(row => row.name === name ? { ...row, statusText: '结果待确认', actionText: '重试' } : row)
+      this.setData({ dailyCareSaving: false, dailyCareCard: { ...card, items } })
+      wx.showToast({ title: '登记结果待确认，请重试', icon: 'none' })
     })
   },
 
@@ -1155,20 +1189,19 @@ Page({
   },
 
   goToday() {
-    if (this.data.currentDate === this.data.todayDate) return
-    this.stopFeedingSync()
-    this.setData({ currentDate: this.data.todayDate }, () => {
-      this.refreshSupplementReminder()
-    })
-    this.fetchRecords(this.data.todayDate)
+    this.switchToDate(this.data.todayDate)
   },
 
   onQuickWaterInput(e) {
-    this.setData({ quickWaterMl: e.detail.value })
+    if (e.detail.value === this.data.quickWaterMl) return
+    this._quickRequest = null
+    this.setData({ quickWaterMl: e.detail.value, quickRetryAt: '' })
   },
 
   onQuickFormula(e) {
-    this.setData({ quickFormula: e.detail.value })
+    if (e.detail.value === this.data.quickFormula) return
+    this._quickRequest = null
+    this.setData({ quickFormula: e.detail.value, quickRetryAt: '' })
   },
 
   quickSave() {
@@ -1196,13 +1229,24 @@ Page({
 
     this.setData({ quickSaving: true })
     wx.showLoading({ title: '保存中...', mask: true })
-    const saveDate = todayStr()
+    // 回包丢失时继续提交原时间和编号，成功后相同用量也可以另记一次。
+    const key = JSON.stringify([familyCode, formula, waterMl])
+    if (!this._quickRequest || this._quickRequest.key !== key) {
+      this._quickRequest = { key, requestId: createRequestId(), date: todayStr(), time: nowTimeStr() }
+    }
+    const { requestId, date: saveDate, time } = this._quickRequest
+    const failed = () => {
+      if (this.data.familyCode !== familyCode) return
+      this.setData({ quickSaving: false, quickRetryAt: saveDate + ' ' + time })
+      wx.showToast({ title: '未确认保存结果，请重试', icon: 'none' })
+    }
     wx.cloud.callFunction({
       name: 'addRecord',
       data: {
         familyCode,
         date: saveDate,
-        time: nowTimeStr(),
+        time,
+        requestId,
         breastMilk: 0,
         formula,
         total: formula,
@@ -1212,23 +1256,23 @@ Page({
       }
     }).then(res => {
       wx.hideLoading()
+      if (this.data.familyCode !== familyCode) return
       if (res.result && res.result.success) {
+        this._quickRequest = null
         feedingReminderCache.clearForToday(familyCode, saveDate)
         wx.showToast({ title: '已保存', icon: 'success' })
-        this.setData({ quickFormula: '', quickWaterMl: '', quickSaving: false })
+        this.setData({ quickFormula: '', quickWaterMl: '', quickRetryAt: '', quickSaving: false })
         if (saveDate !== this.data.todayDate) {
           this.onShow()
         } else if (this.data.currentDate === this.data.todayDate) {
           this.fetchRecords(this.data.todayDate)
         }
       } else {
-        this.setData({ quickSaving: false })
-        wx.showToast({ title: '保存失败', icon: 'none' })
+        failed()
       }
     }).catch(() => {
       wx.hideLoading()
-      this.setData({ quickSaving: false })
-      wx.showToast({ title: '保存失败', icon: 'none' })
+      failed()
     })
   }
 })

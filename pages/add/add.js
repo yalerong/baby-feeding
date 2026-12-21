@@ -12,6 +12,29 @@ const strainingLabel = '排便费力'
 // 保留分隔符，避免取消标记时把自由备注里的“2-3颗”拆开。
 const splitStoolDesc = desc => desc.split(/([,，\-、\s]+)/)
 
+// 编辑按实际改动分组校验。旧记录缺少的可选字段按表单默认值比较。
+function editRequest(payload, original) {
+  const data = { ...payload, before: {} }
+  const initial = {
+    breastMilk: 0, formula: 0, waterMl: 0, stool: false, stoolDesc: '',
+    solidFood: false, solidFoodDishId: '', solidFoodDishName: '', solidFoodGrams: 0, solidFoodFoods: [],
+    note: '', images: [], ...original
+  }
+  for (const keys of [
+    ['time'], ['breastMilk'], ['formula'], ['waterMl'], ['stool', 'stoolDesc'],
+    // 试吃打卡的归属同时取决于日期和辅食内容。
+    ['date', 'solidFood', 'solidFoodDishId', 'solidFoodDishName', 'solidFoodGrams', 'solidFoodFoods'],
+    ['note'], ['images']
+  ]) {
+    if (keys.some(key => payload[key] !== undefined && JSON.stringify(payload[key]) !== JSON.stringify(initial[key]))) {
+      keys.forEach(key => { data.before[key] = original[key] === undefined ? null : original[key] })
+    }
+  }
+  if (!('images' in data.before)) delete data.images
+  if (!('note' in data.before)) delete data.note
+  return data
+}
+
 function updateStraining(desc, enabled) {
   const parts = splitStoolDesc(desc)
   if (parts.includes(strainingLabel) === enabled) return desc
@@ -629,13 +652,15 @@ Page({
     wx.showLoading({ title: '保存中...', mask: true })
     const isEdit = this.data.isEdit
     if (isEdit) payload._id = this.data._id
+    const request = isEdit ? editRequest(payload, this._originalRecord) : payload
     wx.cloud.callFunction({
       name: isEdit ? 'updateRecord' : 'addRecord',
-      data: payload
+      data: request
     }).then(res => {
       if (res.result && res.result.success) {
         feedingReminderCache.clearForToday(payload.familyCode, todayStr())
-        if (payload.solidFood) {
+        const syncFood = !isEdit || 'solidFood' in request.before
+        if (payload.solidFood && syncFood) {
           wx.setStorageSync('lastSolidFoodSelection', {
             dishId: payload.solidFoodDishId,
             name: payload.solidFoodDishName,
@@ -645,7 +670,7 @@ Page({
         }
         const saved = isEdit ? '修改成功' : '保存成功'
         const recordId = isEdit ? this.data._id : (res.result._id || '')
-        const syncTrial = () => this.syncSolidFoodTrial({
+        const syncTrial = () => !syncFood ? Promise.resolve() : this.syncSolidFoodTrial({
           before: isEdit ? this._originalRecord : null,
           after: payload,
           recordId,
@@ -686,7 +711,7 @@ Page({
         })
         return syncTrial().then(syncResult => {
           wx.hideLoading()
-          if (isEdit && !res.result.photosCleaned && this._originalRecord && Array.isArray(this._originalRecord.images)) {
+          if (isEdit && request.images && !res.result.photosCleaned && Array.isArray(this._originalRecord.images)) {
             this.cleanupImages(this._originalRecord.images.filter(url => !payload.images.includes(url)))
           }
           finish(syncResult)
@@ -694,7 +719,8 @@ Page({
       }
       wx.hideLoading()
       this.setData({ saving: false })
-      wx.showToast({ title: isEdit ? '修改失败' : '保存失败', icon: 'none' })
+      const conflict = res.result && res.result.error === 'record changed'
+      wx.showToast({ title: conflict ? '记录已更新，请返回重新打开' : (isEdit ? '修改失败' : '保存失败'), icon: 'none' })
     }).catch(err => {
       wx.hideLoading()
       this.setData({ saving: false })

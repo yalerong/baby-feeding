@@ -1,4 +1,5 @@
 <view class="container">
+  <button wx:if="{{loadFailed}}" class="btn-secondary" bindtap="retryLoad">调理记录加载失败，点此重试</button>
   <!-- 首页打卡开关卡（吃药期间打开，停药后随时关闭，全家同步） -->
   <view class="card plan-card">
     <view class="plan-head">
@@ -6,9 +7,9 @@
         <view class="plan-title">🏠 首页每日打卡提醒</view>
         <view class="plan-sub">{{plan.homeReminderEnabled ? '吃药期间在首页一键打卡，停药后可随时关闭' : '关闭时不占首页空间，可随时在此开启'}}</view>
       </view>
-      <switch checked="{{plan.homeReminderEnabled}}" color="#76C393" disabled="{{planSaving}}" bindchange="toggleHomeReminder" />
+      <switch checked="{{plan.homeReminderEnabled}}" color="#76C393" disabled="{{planSaving || loading || loadFailed}}" bindchange="toggleHomeReminder" />
     </view>
-    <view class="plan-items" wx:if="{{plan.homeReminderEnabled}}">
+    <view class="plan-items" wx:if="{{plan.homeReminderEnabled && !loading && !loadFailed}}">
       <view class="plan-items-label">首页展示项目（可多选，最多 5 项）：</view>
       <view class="chip-wrap">
         <view
@@ -26,14 +27,14 @@
   <view class="card form-card">
     <view class="form-head">
       <text class="form-title">{{editingId ? '✎ 编辑调理记录' : '💊 登记日常调理 / 用药'}}</text>
-      <text class="form-cancel" wx:if="{{editingId}}" bindtap="cancelEdit">取消编辑</text>
+      <text class="form-cancel" wx:if="{{editingId && !saving}}" bindtap="cancelEdit">取消编辑</text>
     </view>
 
     <view class="datetime-row">
-      <picker mode="date" value="{{formDate}}" end="{{today}}" bindchange="bindDateChange">
+      <picker mode="date" value="{{formDate}}" end="{{today}}" disabled="{{saving}}" bindchange="bindDateChange">
         <view class="picker-pill">📅 {{formDate}}</view>
       </picker>
-      <picker mode="time" value="{{formTime}}" bindchange="bindTimeChange">
+      <picker mode="time" value="{{formTime}}" disabled="{{saving}}" bindchange="bindTimeChange">
         <view class="picker-pill">🕒 {{formTime}}</view>
       </picker>
     </view>
@@ -49,7 +50,7 @@
           bindtap="selectItemPreset"
         >{{item.name}}</view>
       </view>
-      <input class="field-input" placeholder="也可手动输入其他长期用药/调理项" maxlength="30" value="{{formItem}}" bindinput="bindItemInput" />
+      <input class="field-input" placeholder="也可手动输入其他长期用药/调理项" maxlength="30" value="{{formItem}}" disabled="{{saving}}" bindinput="bindItemInput" />
     </view>
 
     <view class="field-block">
@@ -63,17 +64,17 @@
           bindtap="selectDosageChip"
         >{{item}}</view>
       </view>
-      <input class="field-input" placeholder="如 5ml、2.5ml、1袋（选填）" maxlength="30" value="{{formDosage}}" bindinput="bindDosageInput" />
+      <input class="field-input" placeholder="如 5ml、2.5ml、1袋（选填）" maxlength="30" value="{{formDosage}}" disabled="{{saving}}" bindinput="bindDosageInput" />
     </view>
 
     <view class="field-block">
       <view class="field-label">备注</view>
-      <input class="field-input" placeholder="如：兑温水喝完、减量观察、餐后服用" maxlength="200" value="{{formNote}}" bindinput="bindNoteInput" />
+      <input class="field-input" placeholder="如：兑温水喝完、减量观察、餐后服用" maxlength="200" value="{{formNote}}" disabled="{{saving}}" bindinput="bindNoteInput" />
     </view>
 
     <view class="form-actions">
-      <button class="btn-primary save-btn" disabled="{{saving}}" bindtap="saveRecord">{{editingId ? '保存修改' : '✓ 登记本次服用'}}</button>
-      <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving}}" bindtap="deleteRecord">删除</button>
+      <button class="btn-primary save-btn" disabled="{{saving || loading || loadFailed}}" bindtap="saveRecord">{{loading ? '读取记录中…' : (editingId ? '保存修改' : '✓ 登记本次服用')}}</button>
+      <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving || loading || loadFailed}}" bindtap="deleteRecord">删除</button>
     </view>
   </view>
 
@@ -87,7 +88,7 @@
           <text class="range-pill {{timelineDays === 30 ? 'active' : ''}}" data-days="30" bindtap="setTimelineDays">近 30 天</text>
         </view>
       </view>
-      <button class="copy-btn" bindtap="copyFollowupSummary">复制复诊摘要</button>
+      <button class="copy-btn" disabled="{{loading || loadFailed || saving}}" bindtap="copyFollowupSummary">复制复诊摘要</button>
     </view>
 
     <block wx:if="{{timeline.length > 0}}">
@@ -121,7 +122,7 @@
     </block>
     <view wx:else class="empty-tip">
       <text class="empty-emoji">🧪</text>
-      {{loading ? '加载中...' : '暂无日常调理记录，登记后会自动和每日大便性状对照展示'}}
+      {{loading ? '加载中...' : (loadFailed ? '记录暂时不可用，请在顶部重试' : '暂无日常调理记录，登记后会自动和每日大便性状对照展示')}}
     </view>
   </view>
 

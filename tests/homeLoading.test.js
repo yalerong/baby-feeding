@@ -168,7 +168,44 @@ async function testReviewSleep() {
   console.log('ok - a delayed rating cannot update the hidden home page')
 }
 
+async function testHomeCareRefresh() {
+  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  const { page, calls, result, today } = world()
+  const reply = result([])
+  reply.result.dailyCare = { plan: { homeReminderEnabled: true, homeItems: ['甲'] }, todayRecords: [], recentRecords: [] }
+  const first = page.loadHomeSummary(today, today)
+  await flush()
+  calls[0].resolve(reply)
+  await first
+  assert.ok(page.data.dailyCareCard.visible)
+  page.onHide()
+  page.onShow()
+  try {
+    await flush()
+    page.prevDay()
+    page.goToday()
+    await flush()
+    for (const req of calls.slice(1)) {
+      req.resolve(req.name === 'homeSummary' ? reply : { result: { success: true, data: [], confirmed: true } })
+    }
+    await flush()
+    assert.ok(page.data.dailyCareCard.visible)
+    assert.ok(!page.data.dailyCareCard.syncing)
+    const partial = page.loadHomeSummary(today, today)
+    await flush()
+    calls[calls.length - 1].resolve({ result: { ...reply.result, dailyCare: null } })
+    await partial
+    assert.strictEqual(page.data.dailyCareCard.visible, false)
+    assert.ok(page.data.dailyCareCard.unavailable)
+    const before = calls.length
+    page.quickLogDailyCare({currentTarget:{dataset:{name:'甲'}}})
+    assert.strictEqual(calls.length, before)
+  } finally { page.onHide() }
+  console.log('ok - switching back to today resumes a pending home check and failed reads disable stale buttons')
+}
+
 async function main() {
+  await testHomeCareRefresh()
   await testReviewSleep()
   let env = world()
   const cached = [{ ...env.records[0], _id: 'cached', breastMilk: 60 }]
@@ -324,6 +361,30 @@ async function main() {
   assert.strictEqual(env.calls[0].data.total, 0)
   assert.strictEqual(env.calls[0].data.date, env.today)
   console.log('ok - quick water-only entries require positive whole milliliters and do not create milk')
+
+  env = world()
+  env.page.fetchRecords = () => {}
+  env.page.onQuickFormula({ detail: { value: '120' } })
+  env.page.quickSave()
+  const firstWrite = env.calls[0]
+  assert.ok(firstWrite.data.requestId)
+  firstWrite.reject(new Error('reply lost'))
+  await flush()
+  env.page.quickSave()
+  assert.deepStrictEqual(env.calls[1].data, firstWrite.data)
+  env.calls[1].resolve({ result: { success: true } })
+  await flush()
+  env.page.onQuickFormula({ detail: { value: '120' } })
+  env.page.quickSave()
+  assert.notStrictEqual(env.calls[2].data.requestId, firstWrite.data.requestId)
+  const secondWrite = env.calls[2]
+  secondWrite.reject(new Error('no response'))
+  await flush()
+  env.page.onQuickFormula({ detail: { value: '' } })
+  env.page.onQuickFormula({ detail: { value: '120' } })
+  env.page.quickSave()
+  assert.notStrictEqual(env.calls[3].data.requestId, secondWrite.data.requestId, 're-entering a value starts a separate feeding')
+  console.log('ok - quick save reuses the original time and id until an entry is confirmed')
 
   global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
   env = world()

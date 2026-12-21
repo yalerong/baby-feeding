@@ -1,6 +1,7 @@
 const dateUtil = require('../../utils/date.js')
 const dailyCare = require('../../utils/dailyCare.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
+const { createRequestId } = require('../../utils/requestId.js')
 
 const STOOL_FETCH_DAYS = 30
 
@@ -18,6 +19,7 @@ Page({
     familyCode: '',
     today: '',
     loading: false,
+    loadFailed: false,
     saving: false,
     planSaving: false,
     plan: dailyCare.normalizePlan(null),
@@ -27,7 +29,7 @@ Page({
     formDate: '',
     formTime: '',
     formItem: '乳果糖',
-    formDosage: '5ml',
+    formDosage: '',
     dosageChips: dailyCare.getDosageChips('乳果糖', []),
     formNote: '',
     timelineDays: 14,
@@ -43,12 +45,13 @@ Page({
     const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
     const today = dateUtil.todayStr()
     const familyChanged = Boolean(this.data.familyCode && this.data.familyCode !== familyCode)
-    const dayChanged = Boolean(this.data.today && this.data.today !== today)
 
     if (familyChanged) {
       this._rawRecords = []
       this._rawStools = []
       this._savingOp = null
+      this._addRequest = null
+      this._pendingSave = null
       this._planSavingOp = null
       this._planRevision = 0
       this._formDirty = false
@@ -62,7 +65,12 @@ Page({
         olderRecords: [],
         totalRecordCount: 0
       })
-    } else if (!this.data.editingId && (!this.data.formDate || (dayChanged && !this._formDirty))) {
+    } else if (this._pendingSave) {
+      const { itemName, title } = this._pendingSave
+      this._pendingSave = null
+      this.resetForm(today, [], itemName)
+      wx.showToast({ title, icon: 'success' })
+    } else if (!this.data.editingId && !this._manualDateTime && !this._addRequest) {
       this.setData({
         formDate: today,
         formTime: dateUtil.nowTimeStr()
@@ -118,7 +126,7 @@ Page({
       homeItemOptions: buildHomeItemOptions(records, plan),
       totalRecordCount: records.length
     }
-    if (!this.data.editingId && !this._dosageTouched) {
+    if (!this.data.editingId && !this._dosageTouched && !this._addRequest) {
       const item = this.data.formItem || (this._formDirty ? '' : '乳果糖')
       patch.formDosage = dailyCare.suggestDosage(item, records)
       patch.dosageChips = dailyCare.getDosageChips(item, records)
@@ -154,7 +162,7 @@ Page({
       this._readSeq === seq && this.data.familyCode === familyCode
     const stoolStartDate = dateUtil.addDays(today, -(STOOL_FETCH_DAYS - 1))
     const stoolEndDateExclusive = dateUtil.addDays(today, 1)
-    this.setData({ loading: true })
+    this.setData({ loading: true, loadFailed: false })
     return wx.cloud.callFunction({
       name: 'dailyCare',
       data: {
@@ -165,10 +173,10 @@ Page({
       }
     }).then(res => {
       if (!isCurrent()) return
-      this.setData({ loading: false })
-      if (!res.result || !res.result.success) {
+      if (!res.result || !res.result.success || !Array.isArray(res.result.data)) {
         throw new Error((res.result && res.result.error) || '加载失败')
       }
+      this.setData({ loading: false })
       const planChangedDuringRead = (this._planRevision || 0) !== planRevision || !!this._planSavingOp
       this.applyLoadedData({
         records: res.result.data || [],
@@ -178,12 +186,18 @@ Page({
     }).catch(err => {
       if (!isCurrent()) return
       console.error(err)
-      this.setData({ loading: false })
+      this.setData({ loading: false, loadFailed: true })
       wx.showToast({ title: '加载日常调理记录失败', icon: 'none' })
     })
   },
 
+  retryLoad() {
+    if (!this.data.loading) return this.fetchData()
+  },
+
   resetForm(today = this.data.today || dateUtil.todayStr(), records = this._rawRecords || [], keepItem = '') {
+    this._editOriginal = null
+    this._manualDateTime = false
     this._formDirty = false
     this._dosageTouched = false
     this._dosageTouchedForItem = ''
@@ -200,16 +214,21 @@ Page({
   },
 
   bindDateChange(e) {
+    if (this._savingOp) return
+    this._manualDateTime = true
     this._formDirty = true
     this.setData({ formDate: e.detail.value })
   },
 
   bindTimeChange(e) {
+    if (this._savingOp) return
+    this._manualDateTime = true
     this._formDirty = true
     this.setData({ formTime: e.detail.value })
   },
 
   selectItemPreset(e) {
+    if (this._savingOp) return
     const name = e.currentTarget.dataset.name
     if (!name) return
     this._formDirty = true
@@ -226,6 +245,7 @@ Page({
   },
 
   bindItemInput(e) {
+    if (this._savingOp) return
     const value = e.detail.value
     const prevName = String(this.data.formItem || '').trim()
     const nextName = String(value || '').trim()
@@ -234,10 +254,10 @@ Page({
       formItem: value,
       dosageChips: dailyCare.getDosageChips(value, this._rawRecords || [])
     }
-    if (!this.data.editingId && nextName !== prevName) {
+    if (nextName !== prevName) {
       const touchedItem = this._dosageTouchedForItem || ''
       const isRefiningSameItem = Boolean(
-        this._dosageTouched && (
+        !this.data.editingId && this._dosageTouched && (
           !touchedItem ||
           (nextName && (nextName.startsWith(touchedItem) || touchedItem.startsWith(nextName)))
         )
@@ -252,6 +272,7 @@ Page({
   },
 
   selectDosageChip(e) {
+    if (this._savingOp) return
     const dosage = e.currentTarget.dataset.dosage
     if (!dosage) return
     this._formDirty = true
@@ -261,6 +282,7 @@ Page({
   },
 
   bindDosageInput(e) {
+    if (this._savingOp) return
     this._formDirty = true
     this._dosageTouched = true
     this._dosageTouchedForItem = String(this.data.formItem || '').trim()
@@ -268,17 +290,24 @@ Page({
   },
 
   bindNoteInput(e) {
+    if (this._savingOp) return
     this._formDirty = true
     this.setData({ formNote: e.detail.value })
   },
 
   startEdit(e) {
+    if (this._savingOp) return
     const id = e.currentTarget.dataset.id
     const target = (this._rawRecords || []).find(item => item._id === id)
     if (!target) return
     this._formDirty = true
     this._dosageTouched = true
     this._dosageTouchedForItem = String(target.itemName || '').trim()
+    // 编辑基准固定为打开表单时的值，不能用刷新后的列表推断用户改了什么。
+    this._editOriginal = {
+      date: target.date, time: target.time, itemName: target.itemName,
+      dosage: target.dosage || '', note: target.note || ''
+    }
     this.setData({
       editingId: target._id,
       formDate: target.date || this.data.today,
@@ -294,11 +323,12 @@ Page({
   },
 
   cancelEdit() {
+    if (this._savingOp) return
     this.resetForm(this.data.today, this._rawRecords || [])
   },
 
   saveRecord() {
-    if (this._savingOp) return
+    if (this._savingOp || this.data.loading || this.data.loadFailed) return
     const itemName = String(this.data.formItem || '').trim()
     if (!itemName) {
       wx.showToast({ title: '请选择或输入项目名称', icon: 'none' })
@@ -313,26 +343,52 @@ Page({
       dosage: String(this.data.formDosage || '').trim(),
       note: String(this.data.formNote || '').trim()
     }
+    let request
+    if (editingId) {
+      const original = this._editOriginal
+      const changes = {}
+      for (const key of Object.keys(data)) {
+        if (data[key] !== original[key]) changes[key] = data[key]
+      }
+      if (changes.itemName) changes.dosage = data.dosage
+      request = { action: 'update', familyCode, _id: editingId, data, original, changes }
+    } else {
+      if (!this._addRequest || this._addRequest.key !== JSON.stringify([familyCode, data])) {
+        // 未手选时间的新登记按点击时刻记录，重试保留原请求的日期和时间。
+        if (!this._manualDateTime) {
+          data.date = dateUtil.todayStr()
+          data.time = dateUtil.nowTimeStr()
+          this.setData({ formDate: data.date, formTime: data.time })
+        }
+        this._addRequest = { key: JSON.stringify([familyCode, data]), id: createRequestId() }
+      }
+      request = { action: 'add', familyCode, data, requestId: this._addRequest.id }
+    }
     const op = {}
     this._savingOp = op
     this.setData({ saving: true })
     return wx.cloud.callFunction({
       name: 'dailyCare',
-      data: editingId
-        ? { action: 'update', familyCode, _id: editingId, data }
-        : { action: 'add', familyCode, data }
+      data: request
     }).then(res => {
-      if (this._savingOp === op) this._savingOp = null
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '保存失败')
       }
       pageSnapshot.invalidate('dailyCare')
+      pageSnapshot.invalidate('home')
+      if (this._savingOp !== op || this._unloaded) return
+      this._savingOp = null
+      this._addRequest = null
       this._planRevision = (this._planRevision || 0) + 1
-      if (!this.canRenderMutation(familyCode)) return
-      this.setData({ saving: false })
-      wx.showToast({ title: editingId ? '已更新' : `已登记 ${itemName}`, icon: 'success' })
+      const title = editingId ? '已更新' : `已登记 ${itemName}`
+      if (this._active === false) {
+        this._pendingSave = { title, itemName }
+        return
+      }
+      this.setData({ saving: false, today: dateUtil.todayStr() })
+      wx.showToast({ title, icon: 'success' })
       const updatedLocal = editingId
-        ? (this._rawRecords || []).map(r => (r._id === editingId ? { ...r, ...data } : r))
+        ? (this._rawRecords || []).map(r => (r._id === editingId ? { ...r, ...(res.result.data || request.changes) } : r))
         : [{ _id: res.result._id || `local_${Date.now()}`, familyCode, ...data }, ...(this._rawRecords || [])]
       this._rawRecords = dailyCare.sortCareDesc(updatedLocal)
       this.setData({
@@ -343,7 +399,8 @@ Page({
       this.resetForm(this.data.today, this._rawRecords, itemName)
       return this.fetchData(familyCode, this.data.today)
     }).catch(err => {
-      if (this._savingOp === op) this._savingOp = null
+      if (this._savingOp !== op) return
+      this._savingOp = null
       console.error(err)
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
@@ -352,7 +409,7 @@ Page({
   },
 
   deleteRecord() {
-    if (this._savingOp || !this.data.editingId) return
+    if (this._savingOp || !this.data.editingId || this.data.loading || this.data.loadFailed) return
     const targetId = this.data.editingId
     const familyCode = this.data.familyCode
     const generation = this._generation
@@ -362,7 +419,7 @@ Page({
       confirmColor: '#D96B52',
       success: modalRes => {
         if (!modalRes.confirm) return
-        if (this._savingOp || !this.canRenderMutation(familyCode) || this._generation !== generation) return
+        if (this._savingOp || !this.canRenderMutation(familyCode) || this._generation !== generation || this.data.editingId !== targetId) return
         const op = {}
         this._savingOp = op
         this.setData({ saving: true })
@@ -375,8 +432,13 @@ Page({
             throw new Error((res.result && res.result.error) || '删除失败')
           }
           pageSnapshot.invalidate('dailyCare')
-          if (!this.canRenderMutation(familyCode)) return
-          this.setData({ saving: false })
+          pageSnapshot.invalidate('home')
+          if (this._unloaded || this.data.familyCode !== familyCode) return
+          if (this._active === false) {
+            this._pendingSave = { title: '已删除' }
+            return
+          }
+          this.setData({ saving: false, today: dateUtil.todayStr() })
           wx.showToast({ title: '已删除', icon: 'success' })
           this._rawRecords = (this._rawRecords || []).filter(r => r._id !== targetId)
           this.setData({
@@ -398,7 +460,7 @@ Page({
   },
 
   toggleHomeReminder(e) {
-    if (this._planSavingOp) {
+    if (this._planSavingOp || this.data.loading || this.data.loadFailed) {
       this.setData({ plan: { ...this.data.plan } })
       return
     }
@@ -407,11 +469,11 @@ Page({
       homeReminderEnabled: enabled,
       homeItems: (this.data.plan && this.data.plan.homeItems) || ['乳果糖']
     }
-    return this.savePlan(nextPlan, enabled ? '已开启首页每日打卡' : '已关闭首页打卡')
+    return this.savePlan(nextPlan, 'homeReminderEnabled', enabled ? '已开启首页每日打卡' : '已关闭首页打卡')
   },
 
   toggleHomeItem(e) {
-    if (this._planSavingOp) return
+    if (this._planSavingOp || this.data.loading || this.data.loadFailed) return
     const name = e.currentTarget.dataset.name
     if (!name) return
     const currentItems = ((this.data.plan && this.data.plan.homeItems) || ['乳果糖']).slice()
@@ -432,24 +494,25 @@ Page({
     return this.savePlan({
       homeReminderEnabled: Boolean(this.data.plan && this.data.plan.homeReminderEnabled),
       homeItems: currentItems
-    }, '已更新首页打卡项')
+    }, 'homeItems', '已更新首页打卡项')
   },
 
-  savePlan(nextPlan, successTitle) {
-    if (this._planSavingOp) return
+  savePlan(nextPlan, planField, successTitle) {
+    if (this._planSavingOp || this.data.loading || this.data.loadFailed) return
     const familyCode = this.data.familyCode
     const op = {}
     this._planSavingOp = op
     this.setData({ planSaving: true })
     return wx.cloud.callFunction({
       name: 'dailyCare',
-      data: { action: 'setPlan', familyCode, data: nextPlan }
+      data: { action: 'setPlan', familyCode, data: nextPlan, planField, previousPlan: this.data.plan }
     }).then(res => {
       if (this._planSavingOp === op) this._planSavingOp = null
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '设置保存失败')
       }
       pageSnapshot.invalidate('dailyCare')
+      pageSnapshot.invalidate('home')
       this._planRevision = (this._planRevision || 0) + 1
       if (!this.canRenderMutation(familyCode)) return
       const savedPlan = dailyCare.normalizePlan(res.result.plan || nextPlan)
@@ -475,6 +538,12 @@ Page({
   },
 
   copyFollowupSummary() {
+    if (this.data.loading || this.data.loadFailed || this._savingOp) return
+    if (this.data.today !== dateUtil.todayStr()) {
+      this.onShow()
+      wx.showToast({ title: '日期已变更，请刷新后再复制', icon: 'none' })
+      return
+    }
     const birthDate = wx.getStorageSync('babyBirthDate') || ''
     const today = this.data.today || dateUtil.todayStr()
     const babyAgeText = birthDate ? dateUtil.ageText(birthDate, today) : ''

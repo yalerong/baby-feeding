@@ -436,6 +436,20 @@ exports.main = async event => {
           if (!existing.record) throw err
           return { success: false, error: '昨晚睡眠已记录', existing: existing.record }
         }
+      } else if (data.noteOnly || data.note === undefined) {
+        // 只写本次修改的字段，另一位家人改过的备注或评级仍以数据库为准。
+        if (data.noteOnly && typeof data.note !== 'string') return { success: false, error: '请提供备注内容' }
+        const { record: current } = await getOwnedRecord(docId, cleanFamily)
+        if (!current) {
+          if (data.noteOnly) return { success: false, error: '评级已清除，请刷新后重试' }
+          await addWithCollectionInit({ ...record, _id: docId })
+        } else {
+          const patch = data.noteOnly ? { note: record.note } : { rating: record.rating }
+          await db.collection(COLLECTION).doc(docId).update({
+            data: { ...patch, updateBy: record.updateBy, updateTime: record.updateTime }
+          })
+          return { success: true, _id: docId, data: { ...current, ...patch } }
+        }
       } else {
         await setDocWithCollectionInit(docId, record)
       }

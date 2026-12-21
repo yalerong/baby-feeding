@@ -25,6 +25,7 @@ Page({
     today: '',
     selectedDate: '',
     loading: false,
+    nightReady: false,
     saving: false,
     ongoingSleep: null,
     timerNote: '',
@@ -79,6 +80,7 @@ Page({
       familyCode,
       today,
       selectedDate,
+      nightReady: false,
       saving: !!this._savingOp
     })
     this.showSnapshot(familyCode, selectedDate)
@@ -172,23 +174,27 @@ Page({
       data: { action: 'list', familyCode, startDate, endDateExclusive }
     }).then(res => {
       if (!isCurrent()) return
-      this.setData({ loading: false })
-      if (!res.result || !res.result.success) {
+      if (!res.result || !res.result.success || !Array.isArray(res.result.data)) {
         throw new Error((res.result && res.result.error) || '加载失败')
       }
-      this.applyRecords(res.result.data || [], date, true)
+      this.applyRecords(res.result.data, date, true)
+      this.setData({ loading: false, nightReady: true })
     }).catch(err => {
       if (!isCurrent()) return
       console.error(err)
-      this.setData({ loading: false })
+      this.setData({ loading: false, nightReady: false })
       wx.showToast({ title: '加载睡眠记录失败', icon: 'none' })
     })
+  },
+
+  retryLoad() {
+    if (!this.data.loading) return this.fetchRecords()
   },
 
   switchDate(nextDate) {
     if (!nextDate || nextDate === this.data.selectedDate) return
     if (this.data.today && nextDate > this.data.today) return
-    this.setData({ selectedDate: nextDate, nightNote: '', nightNoteDirty: false })
+    this.setData({ selectedDate: nextDate, nightReady: false, nightNote: '', nightNoteDirty: false })
     this.showSnapshot(this.data.familyCode, nextDate)
     this.fetchRecords(nextDate, this.data.familyCode)
   },
@@ -236,11 +242,11 @@ Page({
       wx.showToast({ title: '请先选择 优 / 良 / 差', icon: 'none' })
       return
     }
-    return this.saveNightRating(current.rating)
+    if (this.data.nightNoteDirty) return this.saveNightRating(current.rating, true)
   },
 
-  saveNightRating(rating) {
-    if (this._savingOp) return
+  saveNightRating(rating, noteOnly = false) {
+    if (this._savingOp || !this.data.nightReady) return
     const meta = sleepLog.getNightRatingMeta(rating)
     if (!meta) return
     const familyCode = this.data.familyCode
@@ -252,12 +258,23 @@ Page({
     return wx.cloud.callFunction({
       name: 'sleepRecord',
       data: {
-        action: 'setNightRating',
+        action: this.data.summary.nightRating ? 'setNightRating' : 'createNightRating',
         familyCode,
-        data: { date: targetDate, rating, note }
+        data: {
+          date: targetDate, rating,
+          ...(this.data.nightNoteDirty ? { note } : {}),
+          ...(noteOnly ? { noteOnly: true } : {})
+        }
       }
     }).then(res => {
       if (this._savingOp === op) this._savingOp = null
+      if (res.result && res.result.existing) {
+        pageSnapshot.invalidate('sleep')
+        if (!this.canRenderMutation(familyCode)) return
+        this.setData({ saving: false })
+        wx.showToast({ title: '已有评级，请核对', icon: 'none' })
+        return this.fetchRecords(this.data.selectedDate, familyCode)
+      }
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '保存失败')
       }
@@ -273,8 +290,8 @@ Page({
         endTime: '',
         durationMinutes: 0,
         ongoing: false,
-        rating,
-        note
+        rating: (res.result.data && res.result.data.rating) || rating,
+        note: res.result.data ? res.result.data.note || '' : note
       }
       this._rawRecords = (this._rawRecords || [])
         .filter(r => !(sleepLog.isNightRatingRecord(r) && r.startDate === targetDate))
@@ -283,9 +300,9 @@ Page({
       this.setData({
         saving: false,
         summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
-        ...(unchangedDraft ? { nightNote: note, nightNoteDirty: false } : {})
+        ...(unchangedDraft ? { nightNote: savedDoc.note, nightNoteDirty: false } : {})
       })
-      wx.showToast({ title: `昨晚睡眠：${meta.label}`, icon: 'success' })
+      wx.showToast({ title: noteOnly ? '已保存备注' : `夜间睡眠：${meta.label}`, icon: 'success' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {
       if (this._savingOp === op) this._savingOp = null
@@ -297,7 +314,7 @@ Page({
   },
 
   clearNightRating() {
-    if (this._savingOp || !this.data.summary.nightRating) return
+    if (this._savingOp || !this.data.nightReady || !this.data.summary.nightRating) return
     const familyCode = this.data.familyCode
     const targetDate = this.data.selectedDate || this.data.today || dateUtil.todayStr()
     const op = {}
