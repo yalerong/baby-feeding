@@ -143,6 +143,44 @@ async function test(name, fn) {
     await flush()
   })
 
+  await test('a request crossing Beijing midnight reloads the new cutoff after success or failure', async () => {
+    for (const fail of [false, true]) {
+      const world = makeWorld(true), page = world.page()
+      const pending = page.onShow()
+      await flush()
+      world.today = '2026-10-26'
+      if (fail) world.calls[0].reject(new Error('old request failed'))
+      else world.resolve(0, [daily('2026-10-24', 100)])
+      await flush()
+      assert.strictEqual(world.calls.length, 2)
+      assert.strictEqual(world.writes.length, 0)
+      world.resolve(1, [daily('2026-10-25', 500)])
+      await pending
+      await flush()
+      assert.strictEqual(page.data.showStats, true)
+      assert.strictEqual(page.data.stats.totalMilk, 500)
+      assert.strictEqual(world.writes.length, 1)
+      assert.strictEqual(world.writes[0].key, world.key('7'))
+      assert.strictEqual(page._statsLoading, false)
+    }
+  })
+
+  await test('tapping the same range after midnight refreshes old data', async () => {
+    const world = makeWorld(), page = world.page()
+    page.onShow()
+    await flush()
+    world.resolve(0, [daily('2026-10-24', 750)])
+    await flush()
+    world.today = '2026-10-26'
+    page.switchRange(tap('7'))
+    await flush()
+    assert.strictEqual(world.calls.length, 2)
+    assert.strictEqual(page.data.showStats, false)
+    world.resolve(1, [daily('2026-10-25', 600)])
+    await flush()
+    assert.strictEqual(page.data.stats.totalMilk, 600)
+  })
+
   await test('cached stats display before the network and still refresh without a loading overlay', async () => {
     const world = makeWorld()
     world.seed('7', [daily('2026-10-24', 400)])
@@ -243,6 +281,79 @@ async function test(name, fn) {
     try { console.error = () => {}; await flush() } finally { console.error = originalError }
     assert.strictEqual(page.data.stats.totalMilk, 400)
     assert.strictEqual(world.writes.length, 0)
+    assert.ok(page.data.loadError.includes('上次'))
+  })
+
+  await test('a getStats process exit shows a retry on the same range without reporting zero consumption', async () => {
+    const world = makeWorld(true), page = world.page()
+    const originalError = console.error
+    const errors = []
+    try {
+      console.error = error => errors.push(error)
+      const first = page.onShow()
+      await flush()
+      const exit = { errCode: -504002, errMsg: 'functions execute fail | 145 code exit unexpected' }
+      world.calls[0].reject(exit)
+      await first
+      assert.strictEqual(errors[0], exit)
+      assert.ok(page.data.loadError.includes('-504002'))
+      assert.strictEqual(page.data.showStats, false)
+      assert.strictEqual(world.writes.length, 0)
+      const retry = page.switchRange(tap('7'))
+      await flush()
+      assert.strictEqual(world.calls.length, 2)
+      world.resolve(1, [daily('2026-10-24', 500)])
+      await retry
+      assert.strictEqual(page.data.loadError, '')
+      assert.strictEqual(page.data.showStats, true)
+      assert.strictEqual(page.data.stats.totalMilk, 500)
+    } finally { console.error = originalError }
+  })
+
+  await test('a stalled request times out, releases the pending key and ignores its late response', async () => {
+    const world = makeWorld(true), page = world.page()
+    const originalTimeout = global.setTimeout
+    const originalError = console.error
+    let expire
+    try {
+      console.error = () => {}
+      global.setTimeout = callback => { expire = callback; return 1 }
+      const first = page.onShow()
+      await flush()
+      assert.strictEqual(typeof expire, 'function')
+      expire()
+      await first
+      assert.ok(page.data.loadError.includes('超时'))
+      assert.strictEqual(page._statsLoading, false)
+      const retry = page.loadStats()
+      await flush()
+      world.resolve(1, [daily('2026-10-24', 600)])
+      await retry
+      world.resolve(0, [daily('2026-10-24', 100)])
+      await flush()
+      assert.strictEqual(page.data.stats.totalMilk, 600)
+      assert.strictEqual(world.writes.length, 1)
+    } finally {
+      global.setTimeout = originalTimeout
+      console.error = originalError
+    }
+  })
+
+  await test('invalid cached dates do not prevent reloading, and cloud errors retain their cause', async () => {
+    const world = makeWorld(), page = world.page({ range: 'all' })
+    world.seed('all', [daily(null)])
+    const originalError = console.error
+    const errors = []
+    try {
+      console.error = error => errors.push(error)
+      const read = page.onShow()
+      await flush()
+      assert.strictEqual(world.calls.length, 1)
+      world.calls[0].resolve({ result: { success: false, error: 'simulated query failure' } })
+      await read
+      assert.strictEqual(errors[0].message, 'simulated query failure')
+      assert.strictEqual(world.writes.length, 0)
+    } finally { console.error = originalError }
   })
 
   await test('chart selection reads the private current range without sending its whole source again', async () => {

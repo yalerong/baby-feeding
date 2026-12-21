@@ -4,5 +4,8 @@
   "description": "批量修改记录年份",
   "dependencies": {
     "wx-server-sdk": "4.0.2"
+  },
+  "overrides": {
+    "sax": "1.8.1"
   }
 }

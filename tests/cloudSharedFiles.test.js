@@ -7,15 +7,24 @@ const path = require('path')
 const root = path.join(__dirname, '../cloudfunctions')
 const SKIP = new Set(['index.js', 'package.json', 'config.js.example'])
 const byName = {}
+const unpinned = []
 fs.readdirSync(root).forEach(dir => {
   const full = path.join(root, dir)
   if (!fs.statSync(full).isDirectory()) return
+  // xml2js 允许自动升级到在 Node.js 16 上无法加载的 sax 2。云函数分别安装依赖。
+  const pkg = path.join(full, 'package.json')
+  if (fs.existsSync(pkg)) {
+    const manifest = JSON.parse(fs.readFileSync(pkg, 'utf8'))
+    if (manifest.dependencies?.['wx-server-sdk'] && manifest.overrides?.sax !== '1.8.1') unpinned.push(dir)
+  }
   fs.readdirSync(full).forEach(file => {
     if (SKIP.has(file) || !file.endsWith('.js')) return
     byName[file] = byName[file] || []
     byName[file].push(path.join(dir, file))
   })
 })
+assert.deepStrictEqual(unpinned, [], 'Cloud functions missing the compatible sax override: ' + unpinned.join(', '))
+console.log('ok - all wx-server-sdk functions pin sax 1.8.1 for Node.js 16')
 
 let checked = 0
 Object.keys(byName).forEach(file => {

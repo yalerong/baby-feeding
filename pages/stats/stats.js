@@ -2,9 +2,43 @@ const { withChartCanvas } = require('../../utils/chartCanvas.js')
 const dateUtil = require('../../utils/date.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
 
+function validDailyStats(rows) {
+  return Array.isArray(rows) && rows.every(row => row && typeof row.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.date))
+}
+
+async function requestStats({ familyCode, range }) {
+  // 在共享请求内部设期限，超时后重新进入页面或点重试才能发起新的读取。
+  let timer
+  try {
+    const { result } = await Promise.race([
+      wx.cloud.callFunction({ name: 'getStats', data: { familyCode, range } }),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('getStats timeout')), 15000)
+      })
+    ])
+    if (!result || !result.success || !validDailyStats(result.dailyStats)) {
+      throw new Error((result && result.error) || 'invalid stats response')
+    }
+    return result.dailyStats
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function statsErrorText(err) {
+  const message = String(err && (err.errMsg || err.message) || err)
+  if (/timeout|timed out|超时/i.test(message)) return '统计加载超时'
+  if ((err && Number(err.errCode) === -504002) || /-504002|code exit unexpected/.test(message)) {
+    return '统计云函数执行失败（-504002）'
+  }
+  return '暂时无法加载统计'
+}
+
 Page({
   data: {
     range: '7',
+    loadError: '',
+    showStats: false,
     stats: {
       totalCount: 0,
       totalMilk: 0,
@@ -67,7 +101,7 @@ Page({
 
   switchRange(e) {
     const range = e.currentTarget.dataset.range
-    if (range === this.data.range) return
+    if (range === this.data.range && !this.data.loadError && this.statsContext().key === this._requestedStatsKey) return
     this.setData({ range })
     return this.loadStats()
   },
@@ -86,8 +120,10 @@ Page({
   loadStats() {
     if (this._statsActive === false) return Promise.resolve()
     const context = this.statsContext()
+    this._requestedStatsKey = context.key
     const seq = (this._statsSeq || 0) + 1
     this._statsSeq = seq
+    this.setData({ loadError: '' })
     if (!context.familyCode) {
       this.renderStats([], '')
       if (this._statsLoading) wx.hideLoading()
@@ -97,7 +133,7 @@ Page({
     }
 
     const cached = pageSnapshot.read('stats', context.key)
-    if (Array.isArray(cached)) this.renderStats(cached, context.key)
+    if (validDailyStats(cached)) this.renderStats(cached, context.key)
     else if (this._statsVisibleKey !== context.key) this.renderStats([], '')
 
     if (this._statsVisibleKey !== context.key) {
@@ -108,23 +144,21 @@ Page({
       this._statsLoading = false
     }
 
-    return pageSnapshot.fetch('stats', context.key, () => wx.cloud.callFunction({
-      name: 'getStats', data: { familyCode: context.familyCode, range: context.range }
-    }).then(res => {
-      if (!res.result || !res.result.success || !Array.isArray(res.result.dailyStats)) throw new Error('invalid stats response')
-      return res.result.dailyStats
-    })).then(dailyStats => {
+    return pageSnapshot.fetch('stats', context.key, () => requestStats(context)).then(dailyStats => {
       if (!this.isCurrentStats(context, seq)) return
-      pageSnapshot.write('stats', context.key, dailyStats)
       this.renderStats(dailyStats, context.key)
+      pageSnapshot.write('stats', context.key, dailyStats)
     }).catch(err => {
       if (!this.isCurrentStats(context, seq)) return
       console.error(err)
-      wx.showToast({ title: '加载失败', icon: 'none' })
+      const cachedHint = this._statsVisibleKey === context.key ? '，以下为上次结果' : ''
+      this.setData({ loadError: statsErrorText(err) + cachedHint })
     }).finally(() => {
       if (this._statsActive === false || this._statsSeq !== seq) return
       if (this._statsLoading) wx.hideLoading()
       this._statsLoading = false
+      // 请求跨过北京时间零点时，旧结果已丢弃，立即补读新一天的统计。
+      if (this.statsContext().key !== context.key) return this.loadStats()
     })
   },
 
@@ -137,6 +171,7 @@ Page({
     this.resetChartTouch()
     const seq = this._statsSeq
     this.setData({
+      showStats: !!key,
       stats: this.calculateStatsFromDaily(dailyStats),
       avgStats: this.calculateAverageStats(dailyStats),
       extraAvgStats: this.calculateExtraAverageStats(dailyStats),
