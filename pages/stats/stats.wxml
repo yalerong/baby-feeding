@@ -8,6 +8,12 @@
     <view class="range-item {{range === 'all' ? 'active' : ''}}" data-range="all" bindtap="switchRange">全部</view>
   </view>
 
+  <view wx:if="{{loadError}}" class="card stats-error">
+    <text>{{loadError}}</text>
+    <button size="mini" bindtap="loadStats">重试</button>
+  </view>
+
+  <block wx:if="{{showStats}}">
   <!-- 图表（近7天/近30天/月明细） -->
   <view class="card chart-card" wx:if="{{viewMode === 'chart' || viewMode === 'monthDetail'}}">
     <view class="chart-header" wx:if="{{viewMode === 'monthDetail'}}">
@@ -142,4 +148,5 @@
       </view>
     </view>
   </view>
+  </block>
 </view>

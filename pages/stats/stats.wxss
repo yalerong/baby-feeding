@@ -1,3 +1,18 @@
+.stats-error {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  font-size: 26rpx;
+  color: #875319;
+}
+
+.stats-error button {
+  flex-shrink: 0;
+  margin: 0 0 0 auto;
+  color: #276F46;
+  background: #E6F5EB;
+}
+
 .range-bar {
   display: flex;
   background: #fff;
