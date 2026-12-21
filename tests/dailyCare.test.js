@@ -426,7 +426,10 @@ test('dailyCare page binds all WXML handlers, protects drafts, guards stale read
   calls[0].resolve({
     result: {
       success: true,
-      data: [{ _id: 'r1', date: page.data.today, time: '08:00', itemName: '乳果糖', dosage: '5ml', note: '' }],
+      data: [
+        { _id: 'r1', date: page.data.today, time: '08:00', itemName: '乳果糖', dosage: '5ml', note: '' },
+        { _id: 'r_custom', date: page.data.today, time: '09:00', itemName: '蒙脱石散', dosage: '1袋', note: '' }
+      ],
       plan: { homeReminderEnabled: false, homeItems: ['乳果糖'] },
       stools: [{ _id: 's1', date: page.data.today, time: '11:00', stoolDesc: '黄软' }]
     }
@@ -436,7 +439,21 @@ test('dailyCare page binds all WXML handlers, protects drafts, guards stale read
   assert.strictEqual(page.data.formNote, '医生新调剂量')
   assert.strictEqual(page.data.timeline.length, 1)
 
+  // Typing a custom item auto-fills its last dosage or clears unrelated default dosage (even after touching previous item's dosage)
+  page.resetForm(page.data.today, page._rawRecords, '乳果糖')
+  assert.strictEqual(page.data.formDosage, '5ml')
+  page.selectDosageChip({ currentTarget: { dataset: { dosage: '2.5ml' } } })
+  assert.strictEqual(page.data.formDosage, '2.5ml')
+  page.bindItemInput({ detail: { value: '蒙脱石散' } })
+  assert.strictEqual(page.data.formDosage, '1袋', 'custom item with history must auto-fill its last dosage')
+  page.bindItemInput({ detail: { value: '全新自填药' } })
+  assert.strictEqual(page.data.formDosage, '', 'brand-new custom item must clear previous medication dosage')
+  page.bindDosageInput({ detail: { value: '0.5ml' } })
+  page.bindItemInput({ detail: { value: '全新自填药滴剂' } })
+  assert.strictEqual(page.data.formDosage, '0.5ml', 'refining the same custom item name must keep its typed dosage')
+
   // Save record while page hides and returns -> saving unlocks cleanly
+  page.selectItemPreset({ currentTarget: { dataset: { name: '乳果糖' } } })
   const savePromise = page.saveRecord()
   assert.strictEqual(page.data.saving, true)
   page.onHide()
@@ -528,7 +545,12 @@ test('index page wires dailyCareCard, quickLogDailyCare reconciles immediately, 
   assert.strictEqual(page.data.dailyCareCard.items[0].taken, false)
   assert.strictEqual(page.data.dailyCareCard.items[0].actionText, '已服 2.5ml')
 
-  // 1-tap check-in from Home reconciles card immediately
+  // 1-tap check-in while an older homeSummary refresh is in flight must survive the stale summary response
+  const staleRefresh = page.loadHomeSummary(today, today)
+  await flush()
+  const staleSummaryCall = calls[calls.length - 1]
+  assert.strictEqual(staleSummaryCall.name, 'homeSummary')
+
   const tapPromise = page.quickLogDailyCare({ currentTarget: { dataset: { name: '乳果糖', dosage: '2.5ml' } } })
   const addCall = calls.find(c => c.name === 'dailyCare' && c.data.action === 'add')
   assert.ok(addCall, 'quickLogDailyCare must call dailyCare add')
@@ -539,6 +561,45 @@ test('index page wires dailyCareCard, quickLogDailyCare reconciles immediately, 
   assert.strictEqual(page.data.dailyCareSaving, false)
   assert.strictEqual(page.data.dailyCareCard.items[0].taken, true)
   assert.strictEqual(page.data.dailyCareCard.items[0].actionText, '+ 再记')
+
+  // Now the older summary (read before dc_new was added) resolves with empty todayRecords
+  staleSummaryCall.resolve({
+    result: {
+      success: true,
+      records: [],
+      prevFeeding: null,
+      review: { confirmed: true },
+      supplementTaken: false,
+      dailyCare: {
+        plan: { homeReminderEnabled: true, homeItems: ['乳果糖'] },
+        todayRecords: [],
+        recentRecords: [{ _id: 'prev', date: dateUtil.addDays(today, -1), time: '08:00', itemName: '乳果糖', dosage: '2.5ml' }]
+      }
+    }
+  })
+  await staleRefresh
+  assert.strictEqual(page.data.dailyCareCard.items[0].taken, true, 'older homeSummary response must not erase a newer successful check-in')
+  assert.strictEqual(page.data.dailyCareCard.items[0].takenCount, 1)
+
+  // A subsequent summary started AFTER the check-in reflects deletions cleanly (does not resurrect dc_new)
+  const freshAfterDelete = page.loadHomeSummary(today, today)
+  await flush()
+  calls[calls.length - 1].resolve({
+    result: {
+      success: true,
+      records: [],
+      prevFeeding: null,
+      review: { confirmed: true },
+      supplementTaken: false,
+      dailyCare: {
+        plan: { homeReminderEnabled: true, homeItems: ['乳果糖'] },
+        todayRecords: [],
+        recentRecords: []
+      }
+    }
+  })
+  await freshAfterDelete
+  assert.strictEqual(page.data.dailyCareCard.items[0].taken, false, 'summary started after mutation must honor server deletion')
 
   // Switching family clears previous family's dailyCareCard immediately
   storage.set('familyCode', 'HOME-B')

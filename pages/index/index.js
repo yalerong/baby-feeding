@@ -128,6 +128,7 @@ Page({
     if (familyCode !== this.data.familyCode || dayChanged) {
       this._dailyReviewRequestDate = ''
       this._dailyCareState = null
+      this._dailyCareLocalAdds = []
       this.setData({
         dailyReview: emptyDailyReview(),
         dailyCareCard: { visible: false, items: [] }
@@ -142,6 +143,7 @@ Page({
       this._prevFeedingByDate = {}
       this._recentHealthRecords = null
       this._dailyCareSavingOp = null
+      this._dailyCareMutationRev = 0
       this.setData({
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
@@ -232,6 +234,7 @@ Page({
     const vaccineAlertUntil = today ? dateUtil.addDays(today, vaccineAlert.ALERT_WINDOW_DAYS) : ''
     const recentHealthSince = today ? dateUtil.addDays(today, -1) : ''
     const dailyCareDate = today || ''
+    const dailyCareRev = this._dailyCareMutationRev || 0
 
     const cacheKey = feedingReminderCache.getKey(familyCode, today)
     const cachedRecommendation = wx.getStorageSync(cacheKey)
@@ -308,10 +311,20 @@ Page({
       }
 
       if (dailyCareDate && result.dailyCare && typeof result.dailyCare === 'object' && this.data.todayDate === today) {
+        const todayRecords = Array.isArray(result.dailyCare.todayRecords) ? result.dailyCare.todayRecords.slice() : []
+        const recentRecords = Array.isArray(result.dailyCare.recentRecords) ? result.dailyCare.recentRecords.slice() : []
+        const localAdds = (this._dailyCareLocalAdds || []).filter(entry =>
+          entry && entry.rev > dailyCareRev && entry.record && entry.record.date === today
+        )
+        localAdds.forEach(({ record }) => {
+          if (!todayRecords.some(r => r._id === record._id)) todayRecords.push(record)
+          if (!recentRecords.some(r => r._id === record._id)) recentRecords.push(record)
+        })
+        this._dailyCareLocalAdds = localAdds
         this._dailyCareState = {
           plan: result.dailyCare.plan,
-          todayRecords: Array.isArray(result.dailyCare.todayRecords) ? result.dailyCare.todayRecords.slice() : [],
-          recentRecords: Array.isArray(result.dailyCare.recentRecords) ? result.dailyCare.recentRecords.slice() : []
+          todayRecords,
+          recentRecords
         }
         this.setData({
           dailyCareCard: dailyCare.buildHomeDailyCareCard({
@@ -1052,14 +1065,16 @@ Page({
         this.onShow()
         return
       }
+      const added = {
+        _id: res.result._id || `local_${Date.now()}`,
+        date: saveDate,
+        time: saveTime,
+        itemName: name,
+        dosage: cleanDosage
+      }
+      const rev = this._dailyCareMutationRev = (this._dailyCareMutationRev || 0) + 1
+      this._dailyCareLocalAdds = (this._dailyCareLocalAdds || []).concat([{ rev, record: added }])
       if (this._dailyCareState) {
-        const added = {
-          _id: res.result._id || `local_${Date.now()}`,
-          date: saveDate,
-          time: saveTime,
-          itemName: name,
-          dosage: cleanDosage
-        }
         if (!this._dailyCareState.todayRecords.some(r => r._id === added._id)) {
           this._dailyCareState.todayRecords.push(added)
         }

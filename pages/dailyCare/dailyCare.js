@@ -52,6 +52,8 @@ Page({
       this._planSavingOp = null
       this._planRevision = 0
       this._formDirty = false
+      this._dosageTouched = false
+      this._dosageTouchedForItem = ''
       this.resetForm(today, [])
       this.setData({
         plan: dailyCare.normalizePlan(null),
@@ -116,8 +118,8 @@ Page({
       homeItemOptions: buildHomeItemOptions(records, plan),
       totalRecordCount: records.length
     }
-    if (!this.data.editingId && !this._formDirty) {
-      const item = this.data.formItem || '乳果糖'
+    if (!this.data.editingId && !this._dosageTouched) {
+      const item = this.data.formItem || (this._formDirty ? '' : '乳果糖')
       patch.formDosage = dailyCare.suggestDosage(item, records)
       patch.dosageChips = dailyCare.getDosageChips(item, records)
     } else {
@@ -183,6 +185,8 @@ Page({
 
   resetForm(today = this.data.today || dateUtil.todayStr(), records = this._rawRecords || [], keepItem = '') {
     this._formDirty = false
+    this._dosageTouched = false
+    this._dosageTouchedForItem = ''
     const item = keepItem || '乳果糖'
     this.setData({
       editingId: '',
@@ -210,6 +214,10 @@ Page({
     if (!name) return
     this._formDirty = true
     const keepCurrentDosage = this.data.editingId && this.data.formItem === name
+    if (!keepCurrentDosage) {
+      this._dosageTouched = false
+      this._dosageTouchedForItem = ''
+    }
     this.setData({
       formItem: name,
       formDosage: keepCurrentDosage ? this.data.formDosage : dailyCare.suggestDosage(name, this._rawRecords || []),
@@ -219,22 +227,43 @@ Page({
 
   bindItemInput(e) {
     const value = e.detail.value
+    const prevName = String(this.data.formItem || '').trim()
+    const nextName = String(value || '').trim()
     this._formDirty = true
-    this.setData({
+    const patch = {
       formItem: value,
       dosageChips: dailyCare.getDosageChips(value, this._rawRecords || [])
-    })
+    }
+    if (!this.data.editingId && nextName !== prevName) {
+      const touchedItem = this._dosageTouchedForItem || ''
+      const isRefiningSameItem = Boolean(
+        this._dosageTouched && (
+          !touchedItem ||
+          (nextName && (nextName.startsWith(touchedItem) || touchedItem.startsWith(nextName)))
+        )
+      )
+      if (!isRefiningSameItem) {
+        this._dosageTouched = false
+        this._dosageTouchedForItem = ''
+        patch.formDosage = dailyCare.suggestDosage(value, this._rawRecords || [])
+      }
+    }
+    this.setData(patch)
   },
 
   selectDosageChip(e) {
     const dosage = e.currentTarget.dataset.dosage
     if (!dosage) return
     this._formDirty = true
+    this._dosageTouched = true
+    this._dosageTouchedForItem = String(this.data.formItem || '').trim()
     this.setData({ formDosage: dosage })
   },
 
   bindDosageInput(e) {
     this._formDirty = true
+    this._dosageTouched = true
+    this._dosageTouchedForItem = String(this.data.formItem || '').trim()
     this.setData({ formDosage: e.detail.value })
   },
 
@@ -248,6 +277,8 @@ Page({
     const target = (this._rawRecords || []).find(item => item._id === id)
     if (!target) return
     this._formDirty = true
+    this._dosageTouched = true
+    this._dosageTouchedForItem = String(target.itemName || '').trim()
     this.setData({
       editingId: target._id,
       formDate: target.date || this.data.today,
