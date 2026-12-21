@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "统一所有记录的 familyCode 为 FAMILY",
   "dependencies": {
-    "wx-server-sdk": "4.0.2"
+    "wx-server-sdk": "4.0.2",
+    "sax": "1.8.1"
   },
   "overrides": {
     "sax": "1.8.1"

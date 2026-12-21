@@ -110,7 +110,7 @@ module.exports = {
 - 本轮数据一致性修复需更新前端，并部署 `addRecord`、`updateRecord`、`batchFeeding`、`batchVaccine`、`foodTrial`、`weeklyMenu`、`homeSummary`、`supplement`。`addRecord`、`updateRecord`、`batchFeeding` 目录新增的 `milkValidation.js` 也需一并上传。已有重复菜单或疫苗记录不会自动删除，以保留家长填写的信息。
 - 家人查看照片需要同时更新小程序前端并部署 `getRecords`（包含新增的 `photoUrls.js`）。照片仍保存原始 fileID；展示时由云函数读取当前家庭记录，为本应用 `feeding-photos/` 目录下的照片生成短期 HTTPS 链接。原有照片无需重新上传，加载失败时会受控刷新链接。
 - 更新前端后重新编译；本次云端读取优化还需要部署 `homeSummary`、`getRecords`、`getStats`。推送 GitHub 只更新仓库，Actions 只运行测试，不会自动部署微信云函数。
-- 各云函数独立安装依赖，`wx-server-sdk` 固定为 `4.0.2`，并通过各自 `package.json` 的 `overrides` 把间接依赖 `sax` 固定为 `1.8.1`，避免 Node.js 16 冷启动失败。新增云函数时保留这项配置，详见[腾讯云兼容性公告](https://docs.cloudbase.net/changelog/announcement/sax-2-nodejs16-function-deploy-issue)。
+- 各云函数独立安装依赖，`wx-server-sdk` 固定为 `4.0.2`，并在各自 `package.json` 的 `dependencies` 与 `overrides` 中同时把 `sax` 固定为 `1.8.1`，避免 `Nodejs16.13`（内置 `npm 8.1.2` 不支持 `overrides`）在云端安装时误装 `sax@2.0.0` 导致冷启动失败（`145 code exit unexpected`）。新增云函数时保留这两项配置，详见[腾讯云兼容性公告](https://docs.cloudbase.net/changelog/announcement/sax-2-nodejs16-function-deploy-issue)。
 - 首次部署、更新依赖或修复受影响的函数时，选择“云端安装依赖”。仅增量上传代码不会替换已安装的包。正常运行的函数可等下次部署时更新，无需启用已停用的维护入口。
 - 本地函数目录没有完整的 `node_modules` 时，不要选择“上传所有文件”。首页汇总使用 `homeSummary`，失败时会分别请求 `getRecords` 和 `supplement`。统计页使用 `getStats`，各函数需单独部署。若仍有 `145 code exit unexpected`，请按调用时间核对对应函数的云端启动日志。
 - 菜单草稿和跳转快照现按家庭与周隔离。无法确认归属的旧格式数据原样保留，但不会自动读入当前家庭；升级前有未保存菜单时，应先在旧版保存。

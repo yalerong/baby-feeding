@@ -11,11 +11,12 @@ const unpinned = []
 fs.readdirSync(root).forEach(dir => {
   const full = path.join(root, dir)
   if (!fs.statSync(full).isDirectory()) return
-  // xml2js 允许自动升级到在 Node.js 16 上无法加载的 sax 2。云函数分别安装依赖。
+  // xml2js 允许自动升级到在 Node.js 16 上无法加载的 sax 2，而 Node.js 16.13 内置 npm 8.1.2 会忽略 overrides。
+  // 因此各云函数需在 dependencies 与 overrides 中同时固定 sax 1.8.1。
   const pkg = path.join(full, 'package.json')
   if (fs.existsSync(pkg)) {
     const manifest = JSON.parse(fs.readFileSync(pkg, 'utf8'))
-    if (manifest.dependencies?.['wx-server-sdk'] && manifest.overrides?.sax !== '1.8.1') unpinned.push(dir)
+    if (manifest.dependencies?.['wx-server-sdk'] && (manifest.dependencies?.sax !== '1.8.1' || manifest.overrides?.sax !== '1.8.1')) unpinned.push(dir)
   }
   fs.readdirSync(full).forEach(file => {
     if (SKIP.has(file) || !file.endsWith('.js')) return
