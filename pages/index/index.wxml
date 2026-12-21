@@ -212,6 +212,10 @@
   </view>
 
   <!-- 今日日常调理打卡（仅开启首页提醒且查看今日时展示，停药后可随时关闭） -->
+  <view wx:if="{{currentDate === todayDate && (dailyCareCard.syncing || dailyCareCard.unavailable)}}" class="card daily-care-card">
+    <text wx:if="{{dailyCareCard.syncing}}">正在核对今日调理记录…</text>
+    <button wx:else class="daily-care-btn" bindtap="retryDailyCare">调理状态未同步，点此重试</button>
+  </view>
   <view wx:if="{{currentDate === todayDate && dailyCareCard.visible}}" class="card daily-care-card">
     <view class="daily-care-head">
       <text class="daily-care-title">💊 今日日常调理</text>

@@ -19,20 +19,22 @@ exports.main = async (event) => {
   const normalizedSolidFood = normalizeSolidFood({ solidFood, solidFoodDishId, solidFoodDishName, solidFoodGrams, solidFoodFoods })
   if (!normalizedSolidFood) return { success: false, error: 'valid solid food name and grams required' }
 
+  const before = event.before
+  if (before !== undefined && (!before || typeof before !== 'object' || Array.isArray(before))) {
+    return { success: false, error: 'invalid edit' }
+  }
+
   try {
-    const existing = await db.collection('feeding_records').doc(_id).get().catch(() => null)
-    if (!existing || !existing.data) {
-      return { success: false, error: 'record not found' }
-    }
-    if (existing.data.familyCode !== familyCode) {
-      return { success: false, error: 'familyCode mismatch' }
-    }
-
-    const existingImages = Array.isArray(existing.data.images) ? existing.data.images : []
-    const nextImages = images === undefined ? existingImages : normalizeImages(images)
-
-    const res = await db.collection('feeding_records').doc(_id).update({
-      data: {
+    let outcome
+    await db.runTransaction(async transaction => {
+      const doc = transaction.collection('feeding_records').doc(_id)
+      const { data: existing } = await doc.get()
+      if (!existing || existing.familyCode !== familyCode) {
+        outcome = { success: false, error: existing ? 'familyCode mismatch' : 'record not found' }
+        return
+      }
+      const existingImages = Array.isArray(existing.images) ? existing.images : []
+      const data = {
         date,
         time,
         ...milk,
@@ -40,19 +42,42 @@ exports.main = async (event) => {
         stool: Boolean(stool),
         stoolDesc: stoolDesc || '',
         ...normalizedSolidFood,
-        note: event.note === undefined ? (existing.data.note || '') : normalizeNote(event.note),
-        // 旧版客户端不带这两个字段：没传（undefined）就保留原值，传了空数组才是真的清空
+        note: event.note === undefined ? (existing.note || '') : normalizeNote(event.note),
         solidFoodFoods: solidFoodFoods === undefined && normalizedSolidFood.solidFood
-          ? (Array.isArray(existing.data.solidFoodFoods) ? existing.data.solidFoodFoods : [])
+          ? (Array.isArray(existing.solidFoodFoods) ? existing.solidFoodFoods : [])
           : normalizedSolidFood.solidFoodFoods,
-        images: nextImages,
-        updateBy: OPENID || '',
-        updateTime: db.serverDate()
+        images: images === undefined ? existingImages : normalizeImages(images)
       }
+
+      // 旧客户端仍按原协议提交整条记录。新客户端仅更新带原值的字段。
+      if (before) {
+        for (const key of Object.keys(data)) {
+          if (key === 'total') continue
+          if (!(key in before)) {
+            delete data[key]
+            continue
+          }
+          const current = JSON.stringify(existing[key] === undefined ? null : existing[key])
+          if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(data[key])) {
+            outcome = { success: false, error: 'record changed' }
+            return
+          }
+        }
+        if ('breastMilk' in data || 'formula' in data) {
+          const merged = normalizeMilk({ ...existing, ...data })
+          if (!merged) throw new Error('invalid milk quantities')
+          data.total = merged.total
+        } else {
+          delete data.total
+        }
+      }
+      const removedImages = data.images ? existingImages.filter(id => !data.images.includes(id)) : []
+      const res = await doc.update({ data: { ...data, updateBy: OPENID || '', updateTime: db.serverDate() } })
+      outcome = { success: true, stats: res.stats, removedImages }
     })
-    const removedImages = images === undefined ? [] : existingImages.filter(id => !nextImages.includes(id))
-    const photosCleaned = await deleteFeedingPhotos(cloud, removedImages)
-    return { success: true, stats: res.stats, photosCleaned }
+    if (!outcome.success) return outcome
+    const photosCleaned = await deleteFeedingPhotos(cloud, outcome.removedImages)
+    return { success: true, stats: outcome.stats, photosCleaned }
   } catch (err) {
     console.error(err)
     return { success: false, error: err.message }

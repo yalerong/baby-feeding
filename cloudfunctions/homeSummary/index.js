@@ -145,6 +145,17 @@ async function fetchDailyCare(familyCode, dailyCareDate) {
         familyCode,
         date: _.gte(since).and(_.lte(dailyCareDate))
       })
+      // 近期没有记录时，每个启用项目最多补读一条真实历史，不假设上次剂量。
+      const missing = plan.homeItems.filter(name => !recent.some(r => r.itemName === name))
+      const older = await Promise.all(missing.map(itemName =>
+        db.collection('daily_care_records')
+          .where({ familyCode, itemName, date: _.lt(since) })
+          .orderBy('date', 'desc').orderBy('time', 'desc').orderBy('_id', 'desc')
+          .limit(1).get()
+      ))
+      older.forEach(res => {
+        if (res.data && res.data[0]) recent.push(res.data[0])
+      })
     } catch (err) {
       if (!isCollectionMissing(err)) throw err
     }

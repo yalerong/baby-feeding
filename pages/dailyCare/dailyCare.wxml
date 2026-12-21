@@ -1,4 +1,5 @@
 <view class="container">
+  <button wx:if="{{loadFailed}}" class="btn-secondary" bindtap="retryLoad">调理记录加载失败，点此重试</button>
   <!-- 首页打卡开关卡（吃药期间打开，停药后随时关闭，全家同步） -->
   <view class="card plan-card">
     <view class="plan-head">
@@ -72,7 +73,7 @@
     </view>
 
     <view class="form-actions">
-      <button class="btn-primary save-btn" disabled="{{saving}}" bindtap="saveRecord">{{editingId ? '保存修改' : '✓ 登记本次服用'}}</button>
+      <button class="btn-primary save-btn" disabled="{{saving || loading || loadFailed}}" bindtap="saveRecord">{{loading ? '读取记录中…' : (editingId ? '保存修改' : '✓ 登记本次服用')}}</button>
       <button class="delete-btn" wx:if="{{editingId}}" disabled="{{saving}}" bindtap="deleteRecord">删除</button>
     </view>
   </view>

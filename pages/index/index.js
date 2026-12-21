@@ -11,6 +11,7 @@ const recordPhotos = require('../../utils/recordPhotos.js')
 const vaccineAlert = require('../../utils/vaccineAlert.js')
 const healthLog = require('../../utils/healthLog.js')
 const dailyCare = require('../../utils/dailyCare.js')
+const { createRequestId } = require('../../utils/requestId.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 
@@ -129,6 +130,7 @@ Page({
       this._dailyReviewRequestDate = ''
       this._dailyCareState = null
       this._dailyCareLocalAdds = []
+      this._careRetries = null
       this.setData({
         dailyReview: emptyDailyReview(),
         dailyCareCard: { visible: false, items: [] }
@@ -163,6 +165,9 @@ Page({
       cryAlertTemplateId: getApp().globalData.cryAlertTemplateId || ''
     })
 
+    if (this.data.dailyCareCard.visible) {
+      this.setData({ dailyCareCard: { visible: false, items: [], syncing: true } })
+    }
     this.loadHomeSummary(currentDate, today)
     this.refreshBaby(today)
     this.startSinceTimer()
@@ -256,6 +261,7 @@ Page({
     if (!hasRecommendationCache) this.loadFeedingReminderRecommendation()
     const fallback = () => {
       if (!this.isCurrentHomeRead(seq, familyCode, date)) return
+      this.markCareUnavailable()
       if (this._dailyReviewRequestDate === reviewDate) this._dailyReviewRequestDate = ''
       this._dailyReviewSummarySeq = 0
       this._suppressSupplementFetch = false
@@ -310,7 +316,7 @@ Page({
         this.setData({ healthAlert: healthLog.buildRecentHealthBanner(result.recentHealthRecords) })
       }
 
-      if (dailyCareDate && result.dailyCare && typeof result.dailyCare === 'object' && this.data.todayDate === today) {
+      if (dailyCareDate && result.dailyCare && Array.isArray(result.dailyCare.todayRecords) && this.data.todayDate === today) {
         const todayRecords = Array.isArray(result.dailyCare.todayRecords) ? result.dailyCare.todayRecords.slice() : []
         const recentRecords = Array.isArray(result.dailyCare.recentRecords) ? result.dailyCare.recentRecords.slice() : []
         const localAdds = (this._dailyCareLocalAdds || []).filter(entry =>
@@ -334,6 +340,8 @@ Page({
             today
           })
         })
+      } else if (dailyCareDate && this.data.todayDate === today) {
+        this.markCareUnavailable()
       }
 
       if (reviewDate && result.review &&
@@ -1028,15 +1036,28 @@ Page({
     wx.navigateTo({ url: '/pages/dailyCare/dailyCare' })
   },
 
+  markCareUnavailable() {
+    this._dailyCareState = null
+    this.setData({ dailyCareCard: { visible: false, items: [], unavailable: true } })
+  },
+
+  retryDailyCare() {
+    this.loadHomeSummary(this.data.currentDate, this.data.todayDate)
+  },
+
   quickLogDailyCare(e) {
     if (this._dailyCareSavingOp) return
     const { name, dosage } = (e && e.currentTarget && e.currentTarget.dataset) || {}
-    if (!name) return
+    const item = this.data.dailyCareCard.items.find(entry => entry.name === name)
+    if (!item || !this.data.dailyCareCard.visible) return
     const familyCode = this.data.familyCode
     const saveDate = todayStr()
-    const saveTime = nowTimeStr()
+    if (saveDate !== this.data.todayDate) return this.onShow()
     const cleanDosage = dosage ? String(dosage).trim() : ''
-    const op = {}
+    const retries = this._careRetries || (this._careRetries = new Map())
+    const key = JSON.stringify([name, cleanDosage, item.takenCount])
+    const op = retries.get(key) || { requestId: createRequestId(), time: nowTimeStr() }
+    retries.set(key, op)
     this._dailyCareSavingOp = op
     this.setData({ dailyCareSaving: true })
     return wx.cloud.callFunction({
@@ -1044,9 +1065,11 @@ Page({
       data: {
         action: 'add',
         familyCode,
+        first: !item.taken,
+        requestId: op.requestId,
         data: {
           date: saveDate,
-          time: saveTime,
+          time: op.time,
           itemName: name,
           dosage: cleanDosage,
           note: ''
@@ -1057,23 +1080,25 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '打卡失败')
       }
+      retries.delete(key)
       pageSnapshot.invalidate('dailyCare')
-      if (this._homeActive === false || this.data.familyCode !== familyCode) return
-      this.setData({ dailyCareSaving: false })
-      wx.showToast({ title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
-      if (saveDate !== this.data.todayDate) {
-        this.onShow()
-        return
-      }
-      const added = {
+      pageSnapshot.invalidate('home')
+      if (this.data.familyCode !== familyCode) return
+      const added = res.result.existing || {
         _id: res.result._id || `local_${Date.now()}`,
         date: saveDate,
-        time: saveTime,
+        time: op.time,
         itemName: name,
         dosage: cleanDosage
       }
       const rev = this._dailyCareMutationRev = (this._dailyCareMutationRev || 0) + 1
       this._dailyCareLocalAdds = (this._dailyCareLocalAdds || []).concat([{ rev, record: added }])
+      if (this._homeActive === false) return
+      this.setData({ dailyCareSaving: false })
+      if (saveDate !== this.data.todayDate) return this.onShow()
+      wx.showToast(res.result.existing
+        ? { title: '已登记，未重复添加', icon: 'none' }
+        : { title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
       if (this._dailyCareState) {
         if (!this._dailyCareState.todayRecords.some(r => r._id === added._id)) {
           this._dailyCareState.todayRecords.push(added)
@@ -1094,8 +1119,10 @@ Page({
       if (this._dailyCareSavingOp === op) this._dailyCareSavingOp = null
       console.error(err)
       if (this._homeActive === false || this.data.familyCode !== familyCode) return
-      this.setData({ dailyCareSaving: false })
-      wx.showToast({ title: err.message || '打卡失败', icon: 'none' })
+      const card = this.data.dailyCareCard
+      const items = card.items.map(row => row.name === name ? { ...row, statusText: '结果待确认', actionText: '重试' } : row)
+      this.setData({ dailyCareSaving: false, dailyCareCard: { ...card, items } })
+      wx.showToast({ title: '登记结果待确认，请重试', icon: 'none' })
     })
   },
 

@@ -96,6 +96,42 @@ async function addWithCollectionInit(collectionName, payload) {
   }
 }
 
+async function addCareRecord(familyCode, record, openid, requestId, first) {
+  const payload = { familyCode, ...record, createBy: openid || '', createTime: db.serverDate() }
+  if (requestId === undefined && !first) {
+    const res = await addWithCollectionInit(COLLECTION, payload)
+    return { success: true, _id: res._id }
+  }
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)) {
+    return { success: false, error: '无效的登记编号' }
+  }
+  const { date, itemName } = record
+  if (first) {
+    // 兼容管理页补录和旧记录。两个首页同时查到空时，再由唯一 ID 防重。
+    try {
+      const res = await db.collection(COLLECTION).where({ familyCode, date, itemName })
+        .orderBy('time', 'desc').limit(1).get()
+      const existing = res.data && res.data[0]
+      if (existing) return { success: true, _id: existing._id, existing }
+    } catch (err) {
+      if (!isCollectionMissing(err)) throw err
+    }
+  }
+  const key = first ? [familyCode, date, itemName] : [familyCode, requestId]
+  const id = 'care_' + crypto.createHash('sha256').update(JSON.stringify(key)).digest('hex')
+  try {
+    await addWithCollectionInit(COLLECTION, { ...payload, _id: id })
+    return { success: true, _id: id }
+  } catch (err) {
+    const { record: existing } = await getOwnedRecord(id, familyCode)
+    if (!existing) throw err
+    const same = first ? existing.date === date && existing.itemName === itemName
+      : Object.keys(record).every(k => record[k] === existing[k])
+    if (!same) return { success: false, error: '登记内容已变化，请刷新核对' }
+    return { success: true, _id: id, existing }
+  }
+}
+
 async function getPlan(familyCode) {
   try {
     const res = await db.collection(FAMILIES_COLLECTION).where({ familyCode }).limit(1).get()
@@ -240,14 +276,7 @@ exports.main = async event => {
     if (action === 'add') {
       const checked = validateRecordData(data)
       if (!checked.ok) return { success: false, error: checked.error }
-      const payload = {
-        familyCode: cleanFamily,
-        ...checked.record,
-        createBy: OPENID || '',
-        createTime: db.serverDate()
-      }
-      const res = await addWithCollectionInit(COLLECTION, payload)
-      return { success: true, _id: res._id }
+      return await addCareRecord(cleanFamily, checked.record, OPENID, event.requestId, event.first === true)
     }
 
     if (action === 'update') {
@@ -256,6 +285,28 @@ exports.main = async event => {
       if (!checked.ok) return { success: false, error: checked.error }
       const owned = await getOwnedRecord(_id, cleanFamily)
       if (owned.error) return { success: false, error: owned.error }
+      if (event.changes && event.original) {
+        // 只比较和写入实际编辑的字段。项目与剂量关联，避免把旧剂量写到另一项目。
+        const changes = {}
+        const condition = { _id, familyCode: cleanFamily }
+        for (const key of Object.keys(checked.record)) {
+          if (Object.prototype.hasOwnProperty.call(event.changes, key)) {
+            changes[key] = checked.record[key]
+            condition[key] = event.original[key] || ''
+          }
+        }
+        if ('dosage' in changes || 'itemName' in changes) {
+          condition.itemName = event.original.itemName
+          condition.dosage = event.original.dosage || ''
+        }
+        if (Object.keys(changes).length) {
+          const result = await db.collection(COLLECTION).where(condition).update({
+            data: { ...changes, updateBy: OPENID || '', updateTime: db.serverDate() }
+          })
+          if (!result.stats.updated) return { success: false, error: '该记录已被修改，请刷新核对' }
+        }
+        return { success: true, data: { ...owned.record, ...changes } }
+      }
       await db.collection(COLLECTION).doc(_id).update({
         data: {
           ...checked.record,

@@ -1,12 +1,12 @@
 const dateUtil = require('./date.js')
 
 const CARE_PRESETS = [
-  { name: '乳果糖', defaultDosage: '5ml', dosageChips: ['2.5ml', '3ml', '5ml', '7.5ml', '10ml'], hint: '便秘调理 · 搭配排便观察' },
-  { name: '益生菌', defaultDosage: '1袋', dosageChips: ['半袋', '1袋', '5滴'], hint: '肠道调理' },
-  { name: '铁剂', defaultDosage: '1ml', dosageChips: ['0.5ml', '1ml', '1.5ml', '2ml'], hint: '日常补铁' },
-  { name: '钙剂', defaultDosage: '1支', dosageChips: ['半支', '1支', '1袋'], hint: '日常补钙' },
-  { name: '锌剂', defaultDosage: '1支', dosageChips: ['半支', '1支', '5ml'], hint: '补锌' },
-  { name: 'DHA', defaultDosage: '1粒', dosageChips: ['1粒', '2粒'], hint: '日常补充' }
+  { name: '乳果糖', dosageChips: ['2.5ml', '3ml', '5ml', '7.5ml', '10ml'], hint: '便秘调理 · 搭配排便观察' },
+  { name: '益生菌', dosageChips: ['半袋', '1袋', '5滴'], hint: '肠道调理' },
+  { name: '铁剂', dosageChips: ['0.5ml', '1ml', '1.5ml', '2ml'], hint: '日常补铁' },
+  { name: '钙剂', dosageChips: ['半支', '1支', '1袋'], hint: '日常补钙' },
+  { name: '锌剂', dosageChips: ['半支', '1支', '5ml'], hint: '补锌' },
+  { name: 'DHA', dosageChips: ['1粒', '2粒'], hint: '日常补充' }
 ]
 
 const DEFAULT_PLAN = {
@@ -56,12 +56,12 @@ function sortCareDesc(records) {
 }
 
 function getLastDosageMap(records) {
-  const map = {}
+  const map = Object.create(null)
   sortCareDesc(records).forEach(r => {
     if (!r || !r.itemName) return
     const name = String(r.itemName).trim()
     const dosage = String(r.dosage || '').trim()
-    if (name && dosage && map[name] === undefined) {
+    if (name && map[name] === undefined) {
       map[name] = dosage
     }
   })
@@ -71,10 +71,7 @@ function getLastDosageMap(records) {
 function suggestDosage(itemName, records) {
   const name = String(itemName || '').trim()
   if (!name) return ''
-  const lastMap = getLastDosageMap(records)
-  if (lastMap[name]) return lastMap[name]
-  const preset = getPreset(name)
-  return preset ? preset.defaultDosage : ''
+  return getLastDosageMap(records)[name] || ''
 }
 
 function getDosageChips(itemName, records) {
@@ -105,7 +102,7 @@ function buildHomeDailyCareCard({ plan, todayRecords = [], recentRecords = [], t
   if (!normalized.homeReminderEnabled || normalized.homeItems.length === 0) {
     return { visible: false, items: [] }
   }
-  const allForDosage = [...(todayRecords || []), ...(recentRecords || [])]
+  const lastDosages = getLastDosageMap([...(todayRecords || []), ...(recentRecords || [])])
   const todayList = (todayRecords || []).filter(r => r && r.date === today)
   const items = normalized.homeItems.map(name => {
     const matched = todayList
@@ -113,8 +110,8 @@ function buildHomeDailyCareCard({ plan, todayRecords = [], recentRecords = [], t
       .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')) || String(a._id || '').localeCompare(String(b._id || '')))
     const takenCount = matched.length
     const latest = matched[takenCount - 1] || null
-    const suggestedDosage = suggestDosage(name, allForDosage)
-    let statusText = suggestedDosage ? `今日未服 · 上次 ${suggestedDosage}` : '今日未服'
+    const suggestedDosage = lastDosages[name] || ''
+    let statusText = suggestedDosage ? `今日未登记 · 上次 ${suggestedDosage}` : '今日未登记'
     if (takenCount === 1) {
       statusText = `已服 ${latest.time}${latest.dosage ? ' · ' + latest.dosage : ''}`
     } else if (takenCount > 1) {
