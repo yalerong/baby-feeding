@@ -39,6 +39,7 @@ function buildPediatricCheckupSummary({
   milestoneRecords = null,
   healthRecords = null,
   sleepRecords = undefined,
+  dailyCareRecords = undefined,
   unavailableSections = []
 } = {}) {
   const ageText = babyBirthDate ? dateUtil.ageText(babyBirthDate, today) : ''
@@ -192,6 +193,31 @@ function buildPediatricCheckupSummary({
           lines.push(`- 白天小睡：近 7 天窗口有记录 ${napDays} 天（记录日均 ${avgNapCount} 次，共约 ${avgNapText}）`)
         }
       }
+    }
+  }
+
+  // 八、近 14 天日常调理用药（有记录时展示）
+  if (Array.isArray(dailyCareRecords) && dailyCareRecords.length > 0) {
+    const careStart = dateUtil.addDays(today, -13)
+    const recentCare = dailyCareRecords
+      .filter(r => r && r.date && r.date >= careStart && r.date <= today && r.itemName)
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')))
+    if (recentCare.length > 0) {
+      const byItem = new Map()
+      recentCare.forEach(r => {
+        const entry = byItem.get(r.itemName) || { dates: new Set(), doses: 0, dosages: [] }
+        entry.dates.add(r.date)
+        entry.doses += 1
+        if (r.dosage && entry.dosages[entry.dosages.length - 1] !== r.dosage) {
+          entry.dosages.push(r.dosage)
+        }
+        byItem.set(r.itemName, entry)
+      })
+      lines.push('', '【八、近 14 天日常调理用药】')
+      byItem.forEach((info, name) => {
+        const dosageTrail = info.dosages.length > 0 ? `（剂量：${info.dosages.join(' → ')}）` : ''
+        lines.push(`- ${name}：服用 ${info.dates.size} 天 / 共 ${info.doses} 次${dosageTrail}`)
+      })
     }
   }
 

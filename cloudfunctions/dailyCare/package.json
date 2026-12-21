@@ -1,0 +1,9 @@
+{
+  "name": "dailyCare",
+  "version": "1.0.0",
+  "description": "Routine care and daily medication records (lactulose, probiotics, iron, etc.) with family plan settings",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "4.0.2"
+  }
+}

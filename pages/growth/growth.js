@@ -526,13 +526,14 @@ Page({
       callSafe('疫苗记录', { name: 'batchVaccine', data: { action: 'list', familyCode } }, r => r.data || []),
       callSafe('发育里程碑', { name: 'milestoneRecord', data: { action: 'list', familyCode } }, r => r.data || []),
       callSafe('发热用药', { name: 'healthRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6) } }, r => r.data || []),
-      callSafe('睡眠记录', { name: 'sleepRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6), endDateExclusive: dateUtil.addDays(today, 1) } }, r => r.data || [])
-    ]).then(([growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes]) => {
+      callSafe('睡眠记录', { name: 'sleepRecord', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -6), endDateExclusive: dateUtil.addDays(today, 1) } }, r => r.data || []),
+      callSafe('日常调理', { name: 'dailyCare', data: { action: 'list', familyCode, startDate: dateUtil.addDays(today, -13), endDateExclusive: dateUtil.addDays(today, 1) } }, r => r.data || [])
+    ]).then(([growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes, dailyCareRes]) => {
       if (this._exportToken === token) this._exportToken = null
       if (!this.isGrowthContextCurrent(context)) return
       if (typeof wx.hideLoading === 'function') wx.hideLoading()
       this.setData({ exportingSummary: false })
-      const unavailableSections = [growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes]
+      const unavailableSections = [growthRes, statsRes, trialsRes, vaccinesRes, milestonesRes, healthRes, sleepRes, dailyCareRes]
         .filter(item => !item.ok)
         .map(item => item.label)
       const text = checkupSummary.buildPediatricCheckupSummary({
@@ -545,6 +546,7 @@ Page({
         milestoneRecords: milestonesRes.ok ? milestonesRes.value : null,
         healthRecords: healthRes.ok ? healthRes.value : null,
         sleepRecords: sleepRes.ok ? sleepRes.value : null,
+        dailyCareRecords: dailyCareRes.ok ? dailyCareRes.value : null,
         unavailableSections
       })
       wx.setClipboardData({

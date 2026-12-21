@@ -40,6 +40,10 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     fs.writeFileSync(path.join(inDir, 'health_records.json'), JSON.stringify([
       { _id: 'h1', familyCode: 'FAM-A', date: '2026-12-14', time: '20:00', temperature: 38.5, medicineName: '布洛芬', dosage: '2.5ml', symptoms: ['咳嗽', '流涕'] }
     ]))
+    fs.writeFileSync(path.join(inDir, 'daily_care_records.json'), JSON.stringify([
+      { _id: 'dc1', familyCode: 'FAM-A', date: '2026-12-15', time: '08:30', itemName: '乳果糖', dosage: '5ml', note: '兑温水' },
+      { _id: 'dc2', familyCode: 'FAM-B', date: '2026-12-15', time: '09:00', itemName: '乳果糖', dosage: '5ml' }
+    ]))
     fs.writeFileSync(path.join(inDir, 'sleep_records.json'), JSON.stringify([
       { _id: 's1', familyCode: 'FAM-A', startDate: '2026-12-15', startTime: '13:00', endDate: '2026-12-15', endTime: '14:30', durationMinutes: 90, ongoing: false },
       { _id: 's2', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-15', rating: 'good', note: '一觉到天亮', ongoing: false }
@@ -49,6 +53,7 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     assert.strictEqual(res.counts.feeding_records, 1, 'other family must be filtered out')
     assert.strictEqual(res.counts.growth_records, 1)
     assert.strictEqual(res.counts.health_records, 1)
+    assert.strictEqual(res.counts.daily_care_records, 1)
     assert.strictEqual(res.counts.sleep_records, 2)
 
     const fullJson = JSON.parse(fs.readFileSync(path.join(outDir, 'backup-full.json'), 'utf8'))
@@ -66,9 +71,13 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     const sleepCsv = fs.readFileSync(path.join(outDir, 'sleep_records.csv'), 'utf8')
     assert.ok(sleepCsv.includes('夜间评级') && sleepCsv.includes(',优,'))
 
+    const dailyCareCsv = fs.readFileSync(path.join(outDir, 'daily_care_records.csv'), 'utf8')
+    assert.ok(dailyCareCsv.startsWith('\uFEFF') && dailyCareCsv.includes('乳果糖,5ml,兑温水') && !dailyCareCsv.includes('FAM-B'))
+
     const summaryMd = fs.readFileSync(path.join(outDir, 'baby-summary.md'), 'utf8')
     assert.ok(summaryMd.includes('头围：45.4 cm'))
     assert.ok(summaryMd.includes('夜间睡眠评级：共 1 晚（优 1 / 良 0 / 差 0）'))
+    assert.ok(summaryMd.includes('日常调理与用药') && summaryMd.includes('涉及：乳果糖'))
     assert.ok(summaryMd.includes('FAM-A'))
 
     // 拒绝覆盖已存在目录中的备份文件

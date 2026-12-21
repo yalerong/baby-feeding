@@ -10,6 +10,7 @@ const COLLECTIONS = [
   'food_trials',
   'milestone_records',
   'health_records',
+  'daily_care_records',
   'sleep_records',
   'weekly_menus',
   'custom_dishes',
@@ -71,7 +72,7 @@ function filterByFamily(collections, familyCode) {
 function sortRecords(name, rows) {
   const copy = rows.slice()
   const cmp = (a, b) => String(a || '').localeCompare(String(b || ''))
-  if (name === 'feeding_records' || name === 'health_records') {
+  if (name === 'feeding_records' || name === 'health_records' || name === 'daily_care_records') {
     return copy.sort((a, b) => cmp(a.date, b.date) || cmp(a.time, b.time) || cmp(a._id, b._id))
   }
   if (name === 'sleep_records') {
@@ -161,6 +162,12 @@ function buildMarkdownSummary(collections, familyCode, exportedAt) {
     lines.push(`- 共 ${collections.health_records.length} 条记录`)
   }
 
+  if (collections.daily_care_records.length > 0) {
+    const items = Array.from(new Set(collections.daily_care_records.map(r => r.itemName).filter(Boolean)))
+    lines.push('', '## 日常调理与用药', '')
+    lines.push(`- 共 ${collections.daily_care_records.length} 条记录${items.length > 0 ? '（涉及：' + items.join('、') + '）' : ''}`)
+  }
+
   if (collections.sleep_records.length > 0) {
     const nightRatings = collections.sleep_records.filter(r => r.recordType === 'night_rating')
     const timed = collections.sleep_records.filter(r => r.recordType !== 'night_rating')
@@ -217,6 +224,11 @@ function buildBackupOutputs(rawCollections, { familyCode = '', exportedAt = new 
       ['日期', '时间', '家庭码', '体温(℃)', '药物名称', '剂量', '伴随症状', '备注'],
       sorted.health_records,
       r => [r.date, r.time, r.familyCode, r.temperature ?? '', r.medicineName || '', r.dosage || '', r.symptoms || [], r.note || '']
+    ),
+    'daily_care_records.csv': buildCsv(
+      ['日期', '时间', '家庭码', '项目', '剂量', '备注'],
+      sorted.daily_care_records,
+      r => [r.date, r.time, r.familyCode, r.itemName || '', r.dosage || '', r.note || '']
     ),
     'sleep_records.csv': buildCsv(
       ['类型', '日期/入睡日期', '入睡时间', '醒来日期', '醒来时间', '时长(分钟)', '夜间评级', '进行中', '家庭码', '备注'],

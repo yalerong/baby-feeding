@@ -13,7 +13,8 @@
     "pages/vaccine/vaccine",
     "pages/vaccineEdit/vaccineEdit",
     "pages/health/health",
-    "pages/sleep/sleep"
+    "pages/sleep/sleep",
+    "pages/dailyCare/dailyCare"
   ],
   "window": {
     "backgroundTextStyle": "light",

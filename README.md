@@ -19,6 +19,7 @@
 | 喂养统计 | 7、14、30、90 天及全部记录，按日和按月查看奶量、饮水量及历史母乳占比 |
 | 疫苗计划 | 按出生日期生成计划，记录接种状态、调整日期和自定义疫苗 |
 | 发热与用药 | 记录体温、用药、伴随症状与备注，自动提醒退烧药参考间隔，支持近 3/7 天就诊病程摘要一键复制 |
+| 日常调理 | 乳果糖、益生菌、铁剂等长期调理/用药登记，自动带出上次剂量，联动近 14/30 天大便性状对照并支持复诊摘要复制；首页打卡开关全家同步，停药可随时关闭 |
 | 睡眠与小睡 | 白天小睡一键计时与补录时长，夜间睡眠改用「优 / 良 / 差」一键评级与备注，无需按小时记录 |
 | 家庭共享 | 使用相同 `familyCode` 共享云端记录；部分页面实时同步，其余进入页面或刷新时更新 |
 
@@ -81,6 +82,7 @@ module.exports = {
 | 菜单与试吃 | `weeklyMenu`、`foodTrial`、`customDish` |
 | 疫苗与里程碑 | `batchVaccine`、`milestoneRecord` |
 | 发热与睡眠 | `healthRecord`、`sleepRecord` |
+| 日常调理 | `dailyCare` |
 
 6. 按下文核对数据库集合和访问权限，编译小程序，在首页设置宝宝生日。家人使用同一套云环境和相同 `familyCode` 即可共享数据。
 
@@ -94,6 +96,7 @@ module.exports = {
 
 ### 从旧版升级
 
+- 本轮日常调理用药更新需更新前端并部署新增云函数 `dailyCare` 与更新后的 `homeSummary`。首次登记时会自动按需创建 `daily_care_records` 集合（建议权限设为「仅管理端可读写」）。首页底部新增「日常调理」入口，吃药期间可在页内开启「首页每日打卡提醒」（存在 `families.dailyCarePlan` 全家同步），停药后随时关闭不占首页空间；页内自动按日对照调理记录与大便情况，支持一键复制复诊摘要，并同步纳入儿保综合摘要与离线备份导出。
 - 首页核对奶量时补记昨晚睡眠，需先部署更新后的 `sleepRecord`，再更新小程序。首页通过 `createNightRating` 只补未填的评级，两人同时提交时保留先保存的评级和备注。需要更正时请进入「睡眠小睡」。原有记录无需迁移。
 - 本轮夜间睡眠轻量化更新需更新前端并部署更新后的 `sleepRecord`。白天小睡保留一键计时与时长补录，夜间睡眠改为「优 / 良 / 差」一键评级与可选备注（归属醒来当天，方便早起顺手打分），兼容保留旧的夜间时长记录，并同步进入儿保综合摘要与离线备份导出。
 - 本轮儿保、生长与备份更新需更新前端并部署更新后的 `growthRecord` 与 `milestoneRecord`。生长记录新增可选头围（cm）与 WHO 0–5 岁头围曲线、修复动态体重纵轴溢出提示、新增「去儿保综合摘要」一键复制；发育里程碑扩展至 6/9/12/15/18/24 个月；仓库新增离线数据备份导出脚本 `scripts/exportBackup.js`。
@@ -119,11 +122,12 @@ module.exports = {
 | `daily_reviews` | 家庭共享的昨日记录审查确认状态 |
 | `weekly_menus` | 家庭周菜单 |
 | `custom_dishes` | 家庭菜谱库（家长自己写的菜，跨周复用） |
-| `families` | 家庭级设置（`trialMode` 试吃模式）；未建时 foodTrial 按严格模式运行，切换模式时会自动创建文档 |
+| `families` | 家庭级设置（`trialMode` 试吃模式、`dailyCarePlan` 日常调理首页提醒配置）；未建时按默认值运行，切换设置时自动创建文档 |
 | `growth_records` | 身高、体重、头围记录 |
 | `milestone_records` | 家庭共享的发育里程碑观察结果、日期与备注（首次使用自动建集合） |
 | `vaccine_records` | 疫苗计划与接种记录 |
 | `health_records` | 体温、用药与伴随症状记录（首次写入自动建集合） |
+| `daily_care_records` | 乳果糖、益生菌等长期日常调理/用药记录（首次写入自动建集合） |
 | `sleep_records` | 白天小睡计时/补录与夜间睡眠评级（优/良/差）（首次写入自动建集合） |
 | `supplement_records` | 营养补充剂记录（如启用） |
 
@@ -167,7 +171,7 @@ module.exports = {
 npm test
 ```
 
-本次更新已通过 **60/60 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、头围与 WHO 曲线、6–24 月里程碑、儿保综合摘要、发热用药、睡眠追踪及离线备份导出。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
+本次更新已通过 **61/61 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、头围与 WHO 曲线、6–24 月里程碑、儿保综合摘要、发热用药、日常调理与排便对照、睡眠追踪及离线备份导出。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
 
 页面改动还使用微信自带编译器检查 WXML/WXSS，并以 320px、375px 浏览器预览检查布局；这些检查不替代真机验证。修改云函数后仍需部署对应函数，修改前端后重新编译。
 
@@ -180,7 +184,7 @@ npm test
 node scripts/exportBackup.js ./cloud-exports ./backup-2026-12 --family YOUR_FAMILY_CODE
 ```
 
-输出文件包括 `backup-full.json`、`feeding_records.csv`、`growth_records.csv`、`vaccine_records.csv`、`health_records.csv`、`sleep_records.csv` 和 `baby-summary.md`。
+输出文件包括 `backup-full.json`、`feeding_records.csv`、`growth_records.csv`、`vaccine_records.csv`、`health_records.csv`、`daily_care_records.csv`、`sleep_records.csv` 和 `baby-summary.md`。
 
 </details>
 
