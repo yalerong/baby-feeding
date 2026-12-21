@@ -118,17 +118,20 @@ async function addCareRecord(familyCode, record, openid, requestId, first) {
     }
   }
   const key = first ? [familyCode, date, itemName] : [familyCode, requestId]
-  const id = 'care_' + crypto.createHash('sha256').update(JSON.stringify(key)).digest('hex')
-  try {
-    await addWithCollectionInit(COLLECTION, { ...payload, _id: id })
-    return { success: true, _id: id }
-  } catch (err) {
-    const { record: existing } = await getOwnedRecord(id, familyCode)
-    if (!existing) throw err
-    const same = first ? existing.date === date && existing.itemName === itemName
-      : Object.keys(record).every(k => record[k] === existing[k])
-    if (!same) return { success: false, error: '登记内容已变化，请刷新核对' }
-    return { success: true, _id: id, existing }
+  for (let slot = 0; ; slot++) {
+    // 首笔记录可能被更正到其他日期或项目。并发请求仍按相同顺序选下一个 ID。
+    const id = 'care_' + crypto.createHash('sha256').update(JSON.stringify([...key, slot])).digest('hex')
+    try {
+      await addWithCollectionInit(COLLECTION, { ...payload, _id: id, requestId })
+      return { success: true, _id: id }
+    } catch (err) {
+      const { record: existing } = await getOwnedRecord(id, familyCode)
+      if (!existing) throw err
+      const same = first ? existing.date === date && existing.itemName === itemName
+        : Object.keys(record).every(k => record[k] === existing[k])
+      if (same) return { success: true, _id: id, existing }
+      if (!first || existing.requestId === requestId) return { success: false, error: '登记内容已变化，请刷新核对' }
+    }
   }
 }
 
@@ -143,8 +146,9 @@ async function getPlan(familyCode) {
   }
 }
 
-async function setPlan(familyCode, nextPlan) {
+async function setPlan(familyCode, nextPlan, field, previous) {
   const plan = normalizePlan(nextPlan)
+  if (field && !['homeItems', 'homeReminderEnabled'].includes(field)) throw new Error('无效的设置项')
   let existing = null
   try {
     const res = await db.collection(FAMILIES_COLLECTION).where({ familyCode }).limit(1).get()
@@ -153,12 +157,23 @@ async function setPlan(familyCode, nextPlan) {
     if (!isCollectionMissing(err)) throw err
     await db.createCollection(FAMILIES_COLLECTION).catch(() => {})
   }
-  if (existing) {
-    await db.collection(FAMILIES_COLLECTION).doc(existing._id).update({
-      data: { dailyCarePlan: plan, updateTime: db.serverDate() }
+  async function updatePlan(id) {
+    let saved
+    await db.runTransaction(async tx => {
+      const doc = tx.collection(FAMILIES_COLLECTION).doc(id)
+      const { data } = await doc.get()
+      if (!data || data.familyCode !== familyCode) throw new Error('请刷新后重试')
+      const current = normalizePlan(data.dailyCarePlan)
+      if (field && previous && JSON.stringify(current[field]) !== JSON.stringify(previous[field]) &&
+        JSON.stringify(current[field]) !== JSON.stringify(plan[field])) {
+        throw new Error('家人已修改此设置，请刷新核对')
+      }
+      saved = field ? { ...current, [field]: plan[field] } : plan
+      await doc.update({ data: { dailyCarePlan: saved, updateTime: db.serverDate() } })
     })
-    return plan
+    return saved
   }
+  if (existing) return updatePlan(existing._id)
   const documentId = `family_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
   try {
     await addWithCollectionInit(FAMILIES_COLLECTION, {
@@ -172,9 +187,7 @@ async function setPlan(familyCode, nextPlan) {
   } catch (err) {
     const raced = await db.collection(FAMILIES_COLLECTION).where({ _id: documentId, familyCode }).limit(1).get()
     if (!raced.data || !raced.data[0]) throw err
-    await db.collection(FAMILIES_COLLECTION).doc(documentId).update({
-      data: { dailyCarePlan: plan, updateTime: db.serverDate() }
-    })
+    return updatePlan(documentId)
   }
   return plan
 }
@@ -327,7 +340,7 @@ exports.main = async event => {
 
     if (action === 'setPlan') {
       if (!data || typeof data !== 'object') return { success: false, error: 'data required' }
-      const plan = await setPlan(cleanFamily, data)
+      const plan = await setPlan(cleanFamily, data, event.planField, event.previousPlan)
       return { success: true, plan }
     }
 

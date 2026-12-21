@@ -372,6 +372,76 @@ test('sleepRecord cloud function supports idempotent night sleep ratings with fa
   assert.strictEqual(clearedAgain.success, true)
 })
 
+test('a rating-only change keeps a fresh note and explicitly clearing a note keeps a fresh rating', async () => {
+  const { db, docs } = createFakeSleepDb({ missingInitially: true })
+  const fn = loadCloudFunction('cloudfunctions/sleepRecord/index.js', db)
+  const save = data => fn.main({ action: 'setNightRating', familyCode: 'FAM-A', data: { date: '2026-12-17', ...data } })
+  const created = await save({ rating: 'fair' })
+  assert.ok(created.success)
+  assert.strictEqual(docs[0].note, '')
+  await save({ rating: 'fair', note: '家人已补记' })
+  const changed = await save({ rating: 'good' })
+  assert.strictEqual(docs[0].note, '家人已补记')
+  assert.strictEqual(changed.data.note, '家人已补记')
+  assert.strictEqual(changed.data.rating, 'good')
+  assert.strictEqual((await save({ rating: 'good', noteOnly: true })).success, false)
+  assert.strictEqual(docs[0].note, '家人已补记')
+  const cleared = await save({ rating: 'fair', note: '', noteOnly: true })
+  assert.strictEqual(cleared.data.rating, 'good')
+  assert.strictEqual(docs[0].rating, 'good')
+  assert.strictEqual(docs[0].note, '')
+  assert.strictEqual(docs.length, 1)
+})
+
+test('rating actions wait for a successful read and an untouched note is omitted', async () => {
+  const calls = []
+  global.wx = {
+    getStorageSync: () => '', showToast() {},
+    cloud: { callFunction(req) { return new Promise(resolve => calls.push({ ...req, resolve })) } }
+  }
+  delete require.cache[require.resolve('../utils/pageSnapshot.js')]
+  delete require.cache[require.resolve('../pages/sleep/sleep.js')]
+  let def
+  global.Page = v => { def = v }
+  require('../pages/sleep/sleep.js')
+  const page = { ...def, data: JSON.parse(JSON.stringify(def.data)), setData(p) { Object.assign(this.data, p) } }
+  const pick = () => page.selectNightRating({ currentTarget: { dataset: { rating: 'good' } } })
+  page.onShow()
+  try {
+    const current = { _id: 'nr', startDate: page.data.today, recordType: 'night_rating', rating: 'fair', note: '读到的备注' }
+    page.applyRecords([current], page.data.today, false)
+    pick()
+    page.clearNightRating()
+    assert.strictEqual(calls.length, 1, 'a cached record must not enable writes during the first load')
+    const log = console.error
+    try {
+      console.error = () => {}
+      calls[0].resolve({ result: { success: false } })
+      await flush()
+    } finally { console.error = log }
+    pick()
+    page.clearNightRating()
+    assert.strictEqual(calls.length, 1, 'failed reads must not enable changes')
+    page.retryLoad()
+    calls[1].resolve({ result: { success: true, data: [current] } })
+    await flush()
+    pick()
+    assert.strictEqual(calls[2].data.action, 'setNightRating')
+    assert.ok(!('note' in calls[2].data.data))
+    const actual = { ...current, rating: 'good', note: '另一设备刚补的备注' }
+    calls[2].resolve({ result: { success: true, _id: current._id, data: actual } })
+    await flush()
+    assert.strictEqual(page.data.nightNote, actual.note)
+    assert.strictEqual(page.data.summary.nightRating.note, actual.note)
+    calls[3].resolve({ result: { success: true, data: [actual] } })
+    await flush()
+    page.bindNightNoteInput({ detail: { value: '' } })
+    page.saveNightNote()
+    assert.strictEqual(calls[4].data.data.note, '')
+    assert.strictEqual(calls[4].data.data.noteOnly, true)
+  } finally { page.onHide() }
+})
+
 test('sleep page handlers match WXML and timer/date controls work cleanly across hide/show', async () => {
   const storage = new Map([['familyCode', 'FAM-A']])
   const calls = []

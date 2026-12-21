@@ -81,6 +81,7 @@ function makeMemoryDb({ existingCollections = ['daily_care_records', 'families',
     createdCollections,
     queryLog,
     command: makeRangeCommand(),
+    async runTransaction(fn) { return fn(this) },
     serverDate: () => 'SERVER_DATE',
     async createCollection(name) {
       createdCollections.push(name)
@@ -233,7 +234,7 @@ test('utils/dailyCare timeline includes 0-stool days during course, flags hard s
   assert.deepStrictEqual(timeline.map(d => d.date), ['2026-12-20', '2026-12-19', '2026-12-18'])
   assert.strictEqual(timeline[0].stoolTone, 'ok')
   assert.strictEqual(timeline[1].stoolTone, 'none')
-  assert.strictEqual(timeline[1].stoolLabel, '未排便')
+  assert.strictEqual(timeline[1].stoolLabel, '无排便记录')
   assert.strictEqual(timeline[2].stoolTone, 'warn', 'hard stool description must highlight warning tone')
 
   const summary = dailyCare.buildCareFollowupSummary({
@@ -245,8 +246,52 @@ test('utils/dailyCare timeline includes 0-stool days during course, flags hard s
   })
   assert.ok(summary.includes('月龄：9 个月 26 天'))
   assert.ok(summary.includes('乳果糖：服用 2 天（共 2 次），剂量变化：5ml → 2.5ml'))
-  assert.ok(summary.includes('12-19 | 未服药 | 未排便'))
+  assert.ok(summary.includes('12-19 | 无用药记录 | 无排便记录'))
   assert.ok(summary.includes('12-20 | 08:30 乳果糖 2.5ml（减量） | 大便 1 次：黄软条状'))
+})
+
+test('follow-up includes stool-only days and handles negative descriptions without hiding positive signs', () => {
+  const today = '2026-12-20'
+  const day = stoolDesc => dailyCare.buildCareStoolTimeline({ today, stoolRecords: [{ date: today, stoolDesc }] })[0]
+  for (const desc of ['成型，不硬，不费力', '无便秘，排便不费力', '没有硬颗粒', '干净']) {
+    assert.strictEqual(day(desc).stoolTone, 'ok', desc)
+  }
+  for (const desc of ['硬颗粒，排便不费力', '不硬，但排便费力', '干硬', '偏干', '羊屎球']) {
+    assert.strictEqual(day(desc).stoolTone, 'warn', desc)
+  }
+  const text = dailyCare.buildCareFollowupSummary({ today, stoolRecords: [{ date: today, stoolDesc: '黄软' }] })
+  assert.ok(text.includes('大便 1 次：黄软'))
+  assert.ok(text.includes('有排便 1 天'))
+})
+
+test('a stale item selection does not turn reminders back on or replace a concurrent selection', async () => {
+  const previousPlan = { homeReminderEnabled: true, homeItems: ['甲'] }
+  const db = makeMemoryDb({ initial: { families: [{ _id: 'f', familyCode: 'A', dailyCarePlan: previousPlan }] } })
+  const fn = loadCloudFunction('cloudfunctions/dailyCare/index.js', db)
+  const save = (planField, value) => fn.main({ familyCode: 'A', action: 'setPlan', previousPlan, planField, data: { ...previousPlan, [planField]: value } })
+  assert.ok((await save('homeReminderEnabled', false)).success)
+  const items = await save('homeItems', ['甲', '乙'])
+  assert.strictEqual(items.plan.homeReminderEnabled, false)
+  assert.deepStrictEqual(Array.from(items.plan.homeItems), ['甲', '乙'])
+  assert.strictEqual((await save('homeItems', ['丙'])).success, false)
+  assert.strictEqual(db.collections.get('families')[0].dailyCarePlan.homeReminderEnabled, false)
+})
+
+test('moving a first check-in frees its former day or item for another concurrent first check-in', async () => {
+  const data = { date: '2026-12-17', time: '08:00', itemName: '甲', dosage: '', note: '' }
+  for (const change of [{ date: '2026-12-16' }, { itemName: '乙' }]) {
+    const db = makeMemoryDb()
+    const fn = loadCloudFunction('cloudfunctions/dailyCare/index.js', db)
+    const first = requestId => fn.main({ action: 'add', familyCode: 'A', data, first: true, requestId })
+    const previous = await first('initial-1')
+    const move = await fn.main({ action: 'update', familyCode: 'A', _id: previous._id, data: { ...data, ...change } })
+    assert.ok(move.success)
+    const [a,b] = await Promise.all([first('another-1'), first('another-2')])
+    assert.ok(a.success && b.success)
+    assert.strictEqual(a._id, b._id)
+    assert.notStrictEqual(a._id, previous._id)
+    assert.strictEqual(db.collections.get('daily_care_records').length, 2)
+  }
 })
 
 test('care check-ins preserve the first dose, distinguish explicit repeats and protect concurrent edits', async () => {
@@ -507,6 +552,12 @@ test('dailyCare page binds all WXML handlers, protects drafts, guards stale read
   await savePromise
   page.onShow()
   assert.strictEqual(page.data.saving, false, 'saving must unlock after completing while hidden')
+  assert.ok(page.data.loading)
+  const beforeToggle = calls.length
+  page.toggleHomeReminder({ detail: { value: true } })
+  assert.strictEqual(calls.length, beforeToggle, 'do not overwrite the remote plan while it is loading')
+  calls[beforeToggle - 1].resolve({ result: { success: true, data: [], stools: [], plan: { homeReminderEnabled: false, homeItems: ['乳果糖'] } } })
+  await flush()
 
   // Plan switch failure rolls back plan object reference and shows error
   const reqIdx = calls.length

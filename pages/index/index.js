@@ -54,6 +54,7 @@ Page({
     records: [],
     quickFormula: '',
     quickWaterMl: '',
+    quickRetryAt: '',
     quickSaving: false,
     // 哭声提醒已下线：入口默认关闭，恢复时改成 true
     cryAlertEnabled: false,
@@ -143,10 +144,12 @@ Page({
     }
     if (familyCode !== this.data.familyCode) {
       this._prevFeedingByDate = {}
+      this._quickRequest = null
       this._recentHealthRecords = null
       this._dailyCareSavingOp = null
       this._dailyCareMutationRev = 0
       this.setData({
+        quickRetryAt: '', quickFormula: '', quickWaterMl: '', quickSaving: false,
         supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
         vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
         healthAlert: { visible: false, isFever: false, title: '', desc: '' },
@@ -698,6 +701,10 @@ Page({
   },
 
   fetchRecords(date) {
+    // 翻日会令上一轮首页汇总失效，回到今天时接续读取，避免打卡卡片一直等待。
+    if (date === this.data.todayDate && this.data.dailyCareCard.syncing) {
+      return this.loadHomeSummary(date, date)
+    }
     if (this._dailyReviewSummarySeq) {
       this._dailyReviewRequestDate = ''
       this._dailyReviewSummarySeq = 0
@@ -1182,20 +1189,19 @@ Page({
   },
 
   goToday() {
-    if (this.data.currentDate === this.data.todayDate) return
-    this.stopFeedingSync()
-    this.setData({ currentDate: this.data.todayDate }, () => {
-      this.refreshSupplementReminder()
-    })
-    this.fetchRecords(this.data.todayDate)
+    this.switchToDate(this.data.todayDate)
   },
 
   onQuickWaterInput(e) {
-    this.setData({ quickWaterMl: e.detail.value })
+    if (e.detail.value === this.data.quickWaterMl) return
+    this._quickRequest = null
+    this.setData({ quickWaterMl: e.detail.value, quickRetryAt: '' })
   },
 
   onQuickFormula(e) {
-    this.setData({ quickFormula: e.detail.value })
+    if (e.detail.value === this.data.quickFormula) return
+    this._quickRequest = null
+    this.setData({ quickFormula: e.detail.value, quickRetryAt: '' })
   },
 
   quickSave() {
@@ -1223,13 +1229,24 @@ Page({
 
     this.setData({ quickSaving: true })
     wx.showLoading({ title: '保存中...', mask: true })
-    const saveDate = todayStr()
+    // 回包丢失时继续提交原时间和编号，成功后相同用量也可以另记一次。
+    const key = JSON.stringify([familyCode, formula, waterMl])
+    if (!this._quickRequest || this._quickRequest.key !== key) {
+      this._quickRequest = { key, requestId: createRequestId(), date: todayStr(), time: nowTimeStr() }
+    }
+    const { requestId, date: saveDate, time } = this._quickRequest
+    const failed = () => {
+      if (this.data.familyCode !== familyCode) return
+      this.setData({ quickSaving: false, quickRetryAt: saveDate + ' ' + time })
+      wx.showToast({ title: '未确认保存结果，请重试', icon: 'none' })
+    }
     wx.cloud.callFunction({
       name: 'addRecord',
       data: {
         familyCode,
         date: saveDate,
-        time: nowTimeStr(),
+        time,
+        requestId,
         breastMilk: 0,
         formula,
         total: formula,
@@ -1239,23 +1256,23 @@ Page({
       }
     }).then(res => {
       wx.hideLoading()
+      if (this.data.familyCode !== familyCode) return
       if (res.result && res.result.success) {
+        this._quickRequest = null
         feedingReminderCache.clearForToday(familyCode, saveDate)
         wx.showToast({ title: '已保存', icon: 'success' })
-        this.setData({ quickFormula: '', quickWaterMl: '', quickSaving: false })
+        this.setData({ quickFormula: '', quickWaterMl: '', quickRetryAt: '', quickSaving: false })
         if (saveDate !== this.data.todayDate) {
           this.onShow()
         } else if (this.data.currentDate === this.data.todayDate) {
           this.fetchRecords(this.data.todayDate)
         }
       } else {
-        this.setData({ quickSaving: false })
-        wx.showToast({ title: '保存失败', icon: 'none' })
+        failed()
       }
     }).catch(() => {
       wx.hideLoading()
-      this.setData({ quickSaving: false })
-      wx.showToast({ title: '保存失败', icon: 'none' })
+      failed()
     })
   }
 })

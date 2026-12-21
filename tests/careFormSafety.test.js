@@ -94,5 +94,100 @@ async function main() {
     assert.notStrictEqual(calls[4].requestId, calls[1].requestId)
     console.log('ok - retries retain the request id and a hidden success clears the saved draft on return')
   }
+  {
+    const { page, calls } = setup()
+    let copied = 0
+    wx.setClipboardData = () => { copied++ }
+    const blocked = () => {
+      page.toggleHomeReminder(input(true))
+      page.toggleHomeItem(tap({ name: '测试项' }))
+      page.copyFollowupSummary()
+      assert.strictEqual(calls.length, 1)
+      assert.strictEqual(copied, 0)
+    }
+    blocked()
+    const originalError = console.error
+    try {
+      console.error = () => {}
+      calls[0].reject(new Error('no data'))
+      await flush()
+    } finally { console.error = originalError }
+    blocked()
+    const reload = page.retryLoad()
+    const plan = { homeReminderEnabled: false, homeItems: ['甲', '乙'] }
+    calls[1].resolve({ result: { ...loaded().result, plan } })
+    await reload
+    page.copyFollowupSummary()
+    assert.strictEqual(copied, 1)
+    const toggle = page.toggleHomeReminder(input(true))
+    assert.strictEqual(calls[2].planField, 'homeReminderEnabled')
+    assert.deepStrictEqual(calls[2].previousPlan, plan)
+    const merged = { homeReminderEnabled: true, homeItems: ['丙'] }
+    calls[2].resolve({ result: { success: true, plan: merged } })
+    await toggle
+    assert.deepStrictEqual(page.data.plan, merged)
+    const edit = page.toggleHomeItem(tap({ name: '丁' }))
+    assert.strictEqual(calls[3].planField, 'homeItems')
+    assert.deepStrictEqual(calls[3].previousPlan, merged)
+    const disabled = { homeReminderEnabled: false, homeItems: ['丙', '丁'] }
+    calls[3].resolve({ result: { success: true, plan: disabled } })
+    await edit
+    assert.deepStrictEqual(page.data.plan, disabled)
+    console.log('ok - plan and summary wait for successful reads and plan updates honor merged fields')
+  }
+  for (const remove of [false, true]) {
+    const { page, calls } = await ready()
+    page.startEdit(tap({ id: first._id }))
+    page.bindNoteInput(input('未保存'))
+    wx.showModal = ({ success }) => success({ confirm: true })
+    if (remove) page.deleteRecord()
+    else page.saveRecord()
+    assert.strictEqual(calls[1].action, remove ? 'remove' : 'update')
+    page.startEdit(tap({ id: other._id }))
+    page.cancelEdit()
+    page.bindNoteInput(input('下一条'))
+    page.bindDosageInput(input('新剂量'))
+    page.selectItemPreset(tap({ name: other.itemName }))
+    assert.strictEqual(page.data.editingId, first._id)
+    assert.strictEqual(page.data.formItem, first.itemName)
+    assert.strictEqual(page.data.formDosage, first.dosage)
+    assert.strictEqual(page.data.formNote, '未保存')
+    console.log('ok - in-flight care ' + calls[1].action + ' locks the form')
+  }
+  const actualToday = dateUtil.todayStr
+  const actualTime = dateUtil.nowTimeStr
+  try {
+    let day = '2026-12-20', time = '23:59'
+    dateUtil.todayStr = () => day
+    dateUtil.nowTimeStr = () => time
+    const { page, calls } = await ready()
+    page.bindNoteInput(input('跨日记录'))
+    day = '2026-12-21'
+    time = '00:01'
+    const pending = page.saveRecord()
+    assert.strictEqual(calls[1].data.date, day)
+    assert.strictEqual(calls[1].data.time, time)
+    const originalError = console.error
+    try {
+      console.error = () => {}
+      calls[1].reject(new Error('no response'))
+      await pending
+    } finally { console.error = originalError }
+    time = '00:10'
+    page.saveRecord()
+    assert.strictEqual(calls[2].requestId, calls[1].requestId)
+    assert.deepStrictEqual(calls[2].data, calls[1].data)
+    const history = await ready()
+    history.page.bindDateChange(input('2026-12-13'))
+    history.page.bindTimeChange(input('18:35'))
+    day = '2026-12-22'
+    history.page.saveRecord()
+    assert.strictEqual(history.calls[1].data.date, '2026-12-13')
+    assert.strictEqual(history.calls[1].data.time, '18:35')
+    console.log('ok - a new care entry uses the current clock while retries and backfills retain their timestamp')
+  } finally {
+    dateUtil.todayStr = actualToday
+    dateUtil.nowTimeStr = actualTime
+  }
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

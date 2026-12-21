@@ -32,10 +32,12 @@
         <view class="night-title">🌙 {{selectedDate === today ? '昨晚睡眠怎么样？' : selectedDate + ' 前一晚睡眠'}}</view>
         <view class="night-sub">夜间不用按表计时，早起顺手点一下评级即可</view>
       </view>
-      <text class="night-clear" wx:if="{{summary.nightRating}}" bindtap="clearNightRating">清除</text>
+      <text class="night-clear" wx:if="{{nightReady && summary.nightRating}}" bindtap="clearNightRating">清除</text>
     </view>
 
-    <view class="rating-row">
+    <view wx:if="{{!nightReady && loading}}" class="night-sub">正在同步夜间评级…</view>
+    <view wx:elif="{{!nightReady}}" class="night-sub" bindtap="retryLoad">评级加载失败，点此重试</view>
+    <view wx:else class="rating-row">
       <view
         wx:for="{{nightRatingOptions}}"
         wx:key="value"
@@ -49,7 +51,7 @@
       </view>
     </view>
 
-    <view class="night-note-row">
+    <view class="night-note-row" wx:if="{{nightReady}}">
       <input
         class="night-note-input"
         placeholder="备注（可选，如：夜醒 1 次喝奶、翻身哭醒）"

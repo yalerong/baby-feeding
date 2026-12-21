@@ -14,19 +14,42 @@ rows.push(
   { _id: 'water-only-day', familyCode: 'stats-family', date: '2026-10-23', time: '09:00', waterMl: 35 }
 )
 const queries = []
+let afterFirstPage
+function matches(row, query) {
+  if (query.$and) return query.$and.every(q => matches(row, q))
+  if (query.$or) return query.$or.some(q => matches(row, q))
+  return Object.entries(query).every(([key, value]) =>
+    typeof value === 'function' ? value(row[key]) : row[key] === value)
+}
 const db = {
-  command: {},
+  command: {
+    and: parts => ({ $and: parts }),
+    or: parts => ({ $or: parts }),
+    lt: v => value => value < v,
+    gte: v => ({ and: test => value => value >= v && test(value) })
+  },
   collection(name) {
     assert.strictEqual(name, 'feeding_records')
     const query = { orders: [], fields: null, offset: 0,
-      where(conditions) { assert.strictEqual(conditions.familyCode, 'stats-family'); return this },
+      where(conditions) {
+        assert.strictEqual((conditions.$and ? conditions.$and[0] : conditions).familyCode, 'stats-family')
+        this.conditions = conditions
+        return this
+      },
       orderBy(key, direction) { this.orders.push([key, direction]); return this },
       field(fields) { this.fields = fields; return this },
       skip(offset) { this.offset = offset; return this },
       limit(size) { this.size = size; return this },
       async get() {
         queries.push(this)
-        const selected = rows.slice(this.offset, this.offset + this.size)
+        const selected = rows.filter(row => matches(row, this.conditions)).sort((a, b) => {
+          for (const [key] of this.orders) {
+            if (a[key] !== b[key]) return a[key] < b[key] ? 1 : -1
+          }
+          return 0
+        }).slice(this.offset, this.offset + this.size)
+        this.ids = selected.map(row => row._id)
+        if (queries.length === 1 && afterFirstPage) afterFirstPage(selected)
         return { data: selected.map(row => this.fields
           ? Object.fromEntries(Object.keys(this.fields).filter(key => this.fields[key]).map(key => [key, row[key]])) : row) }
       }
@@ -44,7 +67,8 @@ try {
   main = require('../cloudfunctions/getStats/index.js').main
 } finally { Module._load = originalLoad }
 
-main({ familyCode: 'stats-family', range: 'all' }).then(result => {
+async function run() {
+  const result = await main({ familyCode: 'stats-family', range: 'all' })
   assert.strictEqual(result.success, true)
   assert.strictEqual(queries.length, 3)
   const required = ['date', 'time', '_id', 'breastMilk', 'formula', 'waterMl', 'stool', 'solidFood', 'solidFoodGrams'].sort()
@@ -66,4 +90,26 @@ main({ familyCode: 'stats-family', range: 'all' }).then(result => {
   ])
   assert.strictEqual(result.dailyStats[0].stoolCount, 2)
   console.log('ok - statistics project required fields while preserving all pages, stable sort and totals')
-}).catch(err => { console.error(err); process.exitCode = 1 })
+
+  const day = n => new Date(Date.now() + (8 - 24 * n) * 3600000).toISOString().slice(0, 10)
+  const common = { familyCode: 'stats-family', date: day(2), time: '12:00', formula: 120 }
+  const seed = Array.from({ length: 1001 }, (_, i) => ({ ...common, _id: 'same-' + i }))
+  seed.push({ ...common, _id: 'earlier-time', time: '11:59' }, { ...common, _id: 'earlier-date', date: day(3) })
+  for (const change of ['insert', 'delete']) {
+    queries.length = 0
+    rows.length = 0
+    rows.push(...seed, { ...common, _id: 'other', familyCode: 'other-family' },
+      { ...common, _id: 'old', date: day(10) }, { ...common, _id: 'future', date: day(-2) })
+    afterFirstPage = page => {
+      if (change === 'insert') rows.push({ ...common, _id: 'new', time: '13:00', formula: 90 })
+      else rows.splice(rows.indexOf(page[page.length - 1]), 1)
+    }
+    const during = await main({ familyCode: 'stats-family', range: '7' })
+    assert.strictEqual(during.success, true)
+    assert.strictEqual(queries.length, 2)
+    assert.strictEqual(during.stats.totalMilk, seed.length * common.formula, change)
+    assert.deepStrictEqual(queries.flatMap(query => query.ids).sort(), seed.map(row => row._id).sort(), change)
+    console.log('ok - ' + change + ' between pages preserves same-minute boundaries, family and date constraints')
+  }
+}
+run().catch(err => { console.error(err); process.exitCode = 1 })

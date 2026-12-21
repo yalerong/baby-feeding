@@ -15,7 +15,8 @@ const DEFAULT_PLAN = {
 }
 
 const MAX_HOME_ITEMS = 5
-const HARD_STOOL_RE = /硬|干|球|颗|羊屎|费力|便秘/
+const HARD_STOOL_RE = /硬|干(?!净)|球状|颗粒|羊屎|费力|便秘/
+const NEGATED_STOOL_RE = /(?:没有|未见|不再|不是|无|不|没|非)\s*(?:明显|太|很|偏)?(?:干硬|干燥|干|硬颗粒|硬块|硬|球状|颗粒|羊屎球?|排便费力|费力|便秘)/g
 
 function getPreset(itemName) {
   const name = String(itemName || '').trim()
@@ -174,8 +175,8 @@ function buildCareStoolTimeline({ careRecords = [], stoolRecords = [], days = 14
         .slice()
         .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')) || String(a._id || '').localeCompare(String(b._id || '')))
       const descs = stools.map(s => String(s.stoolDesc || '').trim()).filter(Boolean)
-      const hasHardStool = descs.some(d => HARD_STOOL_RE.test(d))
-      let stoolLabel = '未排便'
+      const hasHardStool = descs.some(d => HARD_STOOL_RE.test(d.replace(NEGATED_STOOL_RE, '')))
+      let stoolLabel = '无排便记录'
       if (stools.length > 0) {
         stoolLabel = descs.length > 0
           ? `大便 ${stools.length} 次：${descs.join('、')}`
@@ -207,7 +208,6 @@ function buildCareFollowupSummary({ careRecords = [], stoolRecords = [], days = 
 
   if (scopedCare.length === 0) {
     lines.push('该时间段暂无日常调理用药记录。')
-    return lines.join('\n')
   }
 
   const byItem = new Map()
@@ -222,7 +222,7 @@ function buildCareFollowupSummary({ careRecords = [], stoolRecords = [], days = 
     byItem.set(r.itemName, entry)
   })
 
-  lines.push('', '【用药概览】')
+  if (byItem.size) lines.push('', '【用药概览】')
   byItem.forEach((info, name) => {
     const dosageTrail = info.dosages.length > 0 ? `，剂量变化：${info.dosages.join(' → ')}` : ''
     lines.push(`- ${name}：服用 ${info.dates.size} 天（共 ${info.doses} 次）${dosageTrail}`)
@@ -232,11 +232,11 @@ function buildCareFollowupSummary({ careRecords = [], stoolRecords = [], days = 
   lines.push('', `【排便概览】近 ${safeDays} 天窗口内共排便 ${scopedStool.length} 次（有排便 ${stoolDays} 天）`)
 
   const timeline = buildCareStoolTimeline({ careRecords: scopedCare, stoolRecords: scopedStool, days: safeDays, today }).reverse()
-  lines.push('', '【每日对照】')
+  if (timeline.length) lines.push('', '【每日对照】')
   timeline.forEach(day => {
     const careText = day.careItems.length > 0
       ? day.careItems.map(c => `${c.time} ${c.itemName}${c.dosage ? ' ' + c.dosage : ''}${c.note ? '（' + c.note + '）' : ''}`).join('；')
-      : '未服药'
+      : '无用药记录'
     lines.push(`- ${day.shortDate} | ${careText} | ${day.stoolLabel}`)
   })
   lines.push('', '本摘要用于复诊沟通参考，具体用药与调量请遵医嘱。')

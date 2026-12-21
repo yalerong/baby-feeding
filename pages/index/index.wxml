@@ -158,11 +158,11 @@
   </view>
 
   <view wx:if="{{currentDate === todayDate}}" class="card quick-card">
-    <view class="quick-title">⚡ 快速录入（当前时间）</view>
+    <view class="quick-title">{{quickRetryAt ? '重试 ' + quickRetryAt + ' 的记录，修改输入可另记' : '⚡ 快速录入（当前时间）'}}</view>
     <view class="quick-row">
       <input class="quick-input" type="digit" placeholder="奶粉 ml" value="{{quickFormula}}" bindinput="onQuickFormula" />
       <input class="quick-input" type="number" placeholder="饮水 ml" value="{{quickWaterMl}}" bindinput="onQuickWaterInput" />
-      <button class="quick-btn" disabled="{{quickSaving}}" bindtap="quickSave">保存</button>
+      <button class="quick-btn" disabled="{{quickSaving}}" bindtap="quickSave">{{quickRetryAt ? '重试' : '保存'}}</button>
     </view>
   </view>
 

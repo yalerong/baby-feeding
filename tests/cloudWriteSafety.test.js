@@ -71,6 +71,18 @@ const rows = [1, 2, 3].map(index => ({ date: base.date, time: '0' + index + ':00
 const tests = []
 function test(name, fn) { tests.push({ name, fn }) }
 
+test('one quick entry creates one record even if a successful reply is lost', async () => {
+  const api = world('addRecord')
+  const request = { ...base, requestId: 'one-entry', formula: 120, waterMl: 25 }
+  const first = await api.main(request)
+  assert.ok(first.success)
+  assert.strictEqual((await api.main(request))._id, first._id)
+  assert.strictEqual((await api.main({ ...request, waterMl: 35 })).success, false)
+  assert.strictEqual(api.docs.length, 1)
+  assert.strictEqual((await api.main({ ...request, requestId: 'second-entry' })).success, true)
+  assert.strictEqual(api.docs.length, 2)
+})
+
 test('a failed batch rolls back earlier rows and a retry saves exactly one complete batch', async () => {
   const failed = world('batchFeeding', { failWrite: 2 })
   const result = await failed.main({ familyCode: 'FAMILY', records: rows })
