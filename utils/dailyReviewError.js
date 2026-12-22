@@ -1,5 +1,5 @@
 function formatDailyReviewError(error) {
-  const message = String(error && error.message || error || '')
+  const message = String(error && (error.errMsg || error.message) || error || '')
   if (/dailyReview|function.*not.*exist|function.*not.*found/i.test(message)) {
     return '请先部署 dailyReview 云函数'
   }

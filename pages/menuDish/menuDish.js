@@ -159,7 +159,8 @@ Page({
     this.setData({ validating: true, validationError: '', canSave: false, saving: false })
     const cached = wx.getStorageSync(menuStorage.planKey(familyCode, weekStart))
     const draft = wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart))
-    const local = this.usablePlan(cached, context) ? cached : this.usablePlan(draft, context) ? draft : null
+    const hasLocalDraft = this.usablePlan(draft, context)
+    const local = this.usablePlan(cached, context) ? cached : hasLocalDraft ? draft : null
     if (local && !this.data.dish) this.setDish(JSON.parse(JSON.stringify(local)), '')
 
     const read = request => wx.cloud.callFunction(request).then(res => {
@@ -182,6 +183,17 @@ Page({
         })
         const plan = saved ? { ...generated, days: saved.days || generated.days, nutritionSummary: saved.nutritionSummary || generated.nutritionSummary } : generated
         this.setDish(plan, saved ? saved._id : '')
+      } else if (saved && Array.isArray(saved.days) && !hasLocalDraft && this.data.plan) {
+        // 用云端最新整周菜单刷新底稿（保留用户当前正在编辑的表单内容），避免保存时覆盖家人对其他餐位的修改。
+        const currentPlan = this.data.plan
+        const mergedPlan = {
+          ...currentPlan,
+          ageMonth: saved.ageMonth !== undefined ? saved.ageMonth : currentPlan.ageMonth,
+          stage: saved.stage || currentPlan.stage,
+          days: JSON.parse(JSON.stringify(saved.days)),
+          nutritionSummary: saved.nutritionSummary || currentPlan.nutritionSummary
+        }
+        this.setData({ plan: mergedPlan })
       }
       const verified = verifiedTrials && !savedResult.error
       this._validatedContext = verified ? context : null
@@ -224,9 +236,11 @@ Page({
   },
 
   setDish(plan, savedDocId) {
-    const day = plan.days[this.data.dayIndex]
+    const day = plan && Array.isArray(plan.days) ? plan.days[this.data.dayIndex] : null
     const slot = day && day.meals && day.meals[this.data.mealType]
-    const dish = this.data.isNewCustom ? this.buildCustomDish(plan) : (slot && slot[this.data.dishIndex])
+    const dish = day && day.meals
+      ? (this.data.isNewCustom ? this.buildCustomDish(plan) : (slot && slot[this.data.dishIndex]))
+      : null
     if (!dish) {
       wx.showToast({ title: '菜品不存在', icon: 'none' })
       return
@@ -369,10 +383,17 @@ Page({
       if (!canContinueSave()) return
       if (res.result && res.result.success && res.result._id) {
         dish.libraryId = res.result._id
-      } else if (res.result && res.result.error) {
-        this._libraryError = res.result.error
+        dish.id = 'custom-' + res.result._id
+      } else {
+        this._libraryError = (res.result && res.result.error) || '服务暂不可用'
+        if (dish.id && menuData.getDishById(dish.id)) dish.id = 'custom-' + Date.now()
       }
-    }).catch(err => { if (canContinueSave()) console.error(err) })
+    }).catch(err => {
+      if (!canContinueSave()) return
+      console.error(err)
+      this._libraryError = (err && (err.errMsg || err.message)) || '服务暂不可用'
+      if (dish.id && menuData.getDishById(dish.id)) dish.id = 'custom-' + Date.now()
+    })
 
     return libraryReq.then(() => {
       if (!canContinueSave()) return null

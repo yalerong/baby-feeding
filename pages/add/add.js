@@ -6,6 +6,7 @@ const foodUnlock = require('../../utils/foodUnlock.js')
 const feedingReminderCache = require('../../utils/feedingReminderCache.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
 const menuStorage = require('../../utils/menuStorage.js')
+const { createRequestId } = require('../../utils/requestId.js')
 const todayStr = dateUtil.todayStr
 const nowTimeStr = dateUtil.nowTimeStr
 const strainingLabel = '排便费力'
@@ -118,6 +119,8 @@ Page({
       this._customDishes = []
       this._libraryDishes = []
       this._plannedMenuPlan = null
+      this._plannedMenuByWeek = {}
+      this._saveRequest = null
       this._foodTrials = []
       this._solidFoodCandidatesKey = ''
       this._solidFoodTrialsFamily = ''
@@ -141,6 +144,10 @@ Page({
     this._addGeneration = (this._addGeneration || 0) + 1
     if (this._recordLoading) {
       this._recordLoading = false
+      wx.hideLoading()
+    }
+    if (this._saveLoading) {
+      this._saveLoading = false
       wx.hideLoading()
     }
   },
@@ -213,7 +220,15 @@ Page({
       if (!this.isCurrentAddRead(context) || this.data._id !== _id) return
       this._recordLoading = false
       wx.hideLoading()
+      if (!res.result || res.result.success === false) {
+        throw new Error((res.result && res.result.error) || 'load failed')
+      }
       const list = res.result.data || []
+      if (list.length === 0) {
+        wx.showToast({ title: '记录不存在或已被删除', icon: 'none' })
+        if (typeof wx.navigateBack === 'function') wx.navigateBack()
+        return
+      }
       if (list.length > 0) {
         const r = list[0]
         this._originalRecord = r
@@ -255,20 +270,66 @@ Page({
 
   getPlannedSolidFoodDishes(date) {
     if (!date) return []
-    const loaded = this._plannedMenuPlan && Array.isArray(this._plannedMenuPlan.days) &&
-      this._plannedMenuPlan.days.some(day => day && day.date === date)
-      ? this._plannedMenuPlan : null
-    const plan = loaded || this.getLocalDraftMenuPlan(date)
+    const weekStart = menuData.weekStartFor(date)
+    const byWeek = this._plannedMenuByWeek && Object.prototype.hasOwnProperty.call(this._plannedMenuByWeek, weekStart)
+      ? this._plannedMenuByWeek[weekStart] : undefined
+    const loaded = byWeek && Array.isArray(byWeek.days) && byWeek.days.some(day => day && day.date === date)
+      ? byWeek
+      : (this._plannedMenuPlan && Array.isArray(this._plannedMenuPlan.days) &&
+        this._plannedMenuPlan.days.some(day => day && day.date === date)
+        ? this._plannedMenuPlan : null)
+    const plan = loaded || this.getLocalDraftMenuPlan(date) || this.getGeneratedMenuPlan(date)
     return solidFood.plannedDishesForDate(plan, date, menuData.MEAL_LABELS)
+  },
+
+  getGeneratedMenuPlan(date) {
+    const birthDate = wx.getStorageSync('babyBirthDate') || ''
+    if (!birthDate || !date) return null
+    const weekStart = menuData.weekStartFor(date)
+    const familyCode = wx.getStorageSync('familyCode') || ''
+    const hasTrials = familyCode && this._solidFoodTrialsFamily === familyCode && Array.isArray(this._foodTrials)
+    return menuData.generateWeeklyMenu({
+      birthDate,
+      weekStart,
+      excludedIngredients: hasTrials ? foodUnlock.getExcludedIngredients(this._foodTrials) : [],
+      unlockedFoods: hasTrials ? foodUnlock.getUnlockedFoodNames(this._foodTrials) : null
+    })
   },
 
   getLocalDraftMenuPlan(date) {
     const familyCode = wx.getStorageSync('familyCode') || ''
     const birthDate = wx.getStorageSync('babyBirthDate') || ''
     if (!familyCode || !birthDate) return null
-    const weekStart = menuData.getDefaultPlanningWeekStart({ birthDate, today: date || todayStr() })
+    const weekStart = date ? menuData.weekStartFor(date) : menuData.getDefaultPlanningWeekStart({ birthDate, today: todayStr() })
     return wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart)) ||
       wx.getStorageSync(menuStorage.planKey(familyCode, weekStart)) || null
+  },
+
+  loadPlannedMenuForDate(date) {
+    const context = this.addReadContext()
+    const familyCode = context.familyCode
+    const birthDate = wx.getStorageSync('babyBirthDate') || ''
+    if (!familyCode || !birthDate || !date) return Promise.resolve()
+    const weekStart = menuData.weekStartFor(date)
+    this._plannedMenuByWeek = this._plannedMenuByWeek || {}
+    if (Object.prototype.hasOwnProperty.call(this._plannedMenuByWeek, weekStart)) return Promise.resolve()
+    const draft = wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart))
+    const key = pageSnapshot.key({ operation: 'weeklyMenu', familyCode, weekStart })
+    return pageSnapshot.fetch('add', key, () => wx.cloud.callFunction({
+      name: 'weeklyMenu',
+      data: { action: 'get', familyCode, weekStart }
+    }).then(res => {
+      if (!res.result || !res.result.success) throw new Error('weekly menu read failed')
+      return res.result.data || null
+    })).then(savedPlan => {
+      if (!this.isCurrentAddRead(context)) return
+      this._plannedMenuByWeek[weekStart] = draft || savedPlan || null
+      if (this.data.solidFood && this.data.date && menuData.weekStartFor(this.data.date) === weekStart) {
+        this.setData({ solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(this.data.date) })
+      }
+    }).catch(err => {
+      if (this.isCurrentAddRead(context)) console.error(err)
+    })
   },
 
   getFrequentSolidFoodDishes(date) {
@@ -307,7 +368,10 @@ Page({
         if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'foodTrial list failed')
         this._foodTrials = res.result.data || []
         this._solidFoodTrialsFamily = familyCode
-        this.setData({ solidFoodQuickTags: this.getSolidFoodQuickTags(this.data.date, this.data.solidFoodFoods) })
+        this.setData({
+          solidFoodQuickTags: this.getSolidFoodQuickTags(this.data.date, this.data.solidFoodFoods),
+          solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(this.data.date)
+        })
       })
       .catch(err => {
         if (!this.isCurrentAddRead(context)) return
@@ -337,11 +401,12 @@ Page({
         if (!res.result || !res.result.success) throw new Error('recent records read failed')
         return res.result.data || []
       }).catch(failed)
+      let defaultWeekStart = ''
       let menuReq = Promise.resolve({ customDishes: [], plan: null })
       if (birthDate) {
-        const weekStart = menuData.getDefaultPlanningWeekStart({ birthDate, today })
-        const draft = wx.getStorageSync(menuStorage.draftKey(familyCode, weekStart))
-        menuReq = wx.cloud.callFunction({ name: 'weeklyMenu', data: { action: 'get', familyCode, weekStart } })
+        defaultWeekStart = menuData.getDefaultPlanningWeekStart({ birthDate, today })
+        const draft = wx.getStorageSync(menuStorage.draftKey(familyCode, defaultWeekStart))
+        menuReq = wx.cloud.callFunction({ name: 'weeklyMenu', data: { action: 'get', familyCode, weekStart: defaultWeekStart } })
           .then(res => {
             if (!res.result || !res.result.success) throw new Error('weekly menu read failed')
             return res.result.data || null
@@ -364,20 +429,26 @@ Page({
           records,
           customDishes: menuResult.customDishes,
           plannedMenuPlan: menuResult.plan,
+          defaultWeekStart,
           libraryDishes,
           complete
         }))
-    }).then(({ records, customDishes, plannedMenuPlan, libraryDishes, complete }) => {
+    }).then(({ records, customDishes, plannedMenuPlan, defaultWeekStart, libraryDishes, complete }) => {
       if (!this.isCurrentAddRead(context)) return
       this._recentSolidFoodRecords = records
       this._customDishes = customDishes
       this._plannedMenuPlan = plannedMenuPlan
+      this._plannedMenuByWeek = this._plannedMenuByWeek || {}
+      if (defaultWeekStart) this._plannedMenuByWeek[defaultWeekStart] = plannedMenuPlan
       this._libraryDishes = libraryDishes
       this._solidFoodCandidatesKey = complete ? key : ''
       this.setData({
         solidFoodPlannedDishes: this.getPlannedSolidFoodDishes(this.data.date),
         solidFoodFrequentDishes: this.getFrequentSolidFoodDishes(this.data.date)
       })
+      if (this.data.date && defaultWeekStart && menuData.weekStartFor(this.data.date) !== defaultWeekStart) {
+        this.loadPlannedMenuForDate(this.data.date)
+      }
     })
   },
 
@@ -394,6 +465,7 @@ Page({
       } : {})
     })
     if (!this.data.isEdit) this.loadLatestFeeding(date)
+    if (this.data.solidFood) this.loadPlannedMenuForDate(date)
   },
 
   bindTimeChange(e) {
@@ -649,15 +721,31 @@ Page({
     if (this.data.saving) return
     payload.familyCode = payload.familyCode || wx.getStorageSync('familyCode')
     this.setData({ saving: true })
+    this._saveLoading = true
     wx.showLoading({ title: '保存中...', mask: true })
+    const hideSaveLoading = () => {
+      if (!this._saveLoading) return
+      this._saveLoading = false
+      if (!this._addUnloaded) wx.hideLoading()
+    }
     const isEdit = this.data.isEdit
     if (isEdit) payload._id = this.data._id
-    const request = isEdit ? editRequest(payload, this._originalRecord) : payload
+    let request
+    if (isEdit) {
+      request = editRequest(payload, this._originalRecord)
+    } else {
+      const saveKey = JSON.stringify([payload.familyCode, payload])
+      if (!this._saveRequest || this._saveRequest.key !== saveKey) {
+        this._saveRequest = { key: saveKey, requestId: createRequestId() }
+      }
+      request = { ...payload, requestId: this._saveRequest.requestId }
+    }
     wx.cloud.callFunction({
       name: isEdit ? 'updateRecord' : 'addRecord',
       data: request
     }).then(res => {
       if (res.result && res.result.success) {
+        if (!isEdit) this._saveRequest = null
         feedingReminderCache.clearForToday(payload.familyCode, todayStr())
         const syncFood = !isEdit || 'solidFood' in request.before
         if (payload.solidFood && syncFood) {
@@ -685,15 +773,17 @@ Page({
               cancelText: '稍后',
               success: modalRes => {
                 if (modalRes.confirm) {
+                  this._saveLoading = true
                   wx.showLoading({ title: '同步中...', mask: true })
                   syncTrial().then(retryResult => {
-                    wx.hideLoading()
+                    hideSaveLoading()
                     finish(retryResult)
                   })
                   return
                 }
                 this.finishMutation(payload.familyCode, () => wx.navigateBack())
-              }
+              },
+              fail: () => this.finishMutation(payload.familyCode, () => wx.navigateBack())
             })
             return
           }
@@ -702,30 +792,39 @@ Page({
               title: saved,
               content: syncResult.message,
               showCancel: false,
-              success: () => this.finishMutation(payload.familyCode, () => wx.navigateBack())
+              success: () => this.finishMutation(payload.familyCode, () => wx.navigateBack()),
+              fail: () => this.finishMutation(payload.familyCode, () => wx.navigateBack())
             })
             return
           }
-          wx.showToast({ title: syncResult && syncResult.message ? `${saved}，${syncResult.message}`.slice(0, 40) : saved, icon: 'success', duration: syncResult && syncResult.message ? 2500 : 1500 })
+          const hasSyncMsg = Boolean(syncResult && syncResult.message)
+          wx.showToast({
+            title: hasSyncMsg ? `${saved}，${syncResult.message}`.slice(0, 40) : saved,
+            icon: hasSyncMsg ? 'none' : 'success',
+            duration: hasSyncMsg ? 2500 : 1500
+          })
           setTimeout(() => this.finishMutation(payload.familyCode, () => wx.navigateBack()), 800)
         })
         return syncTrial().then(syncResult => {
-          wx.hideLoading()
+          hideSaveLoading()
           if (isEdit && request.images && !res.result.photosCleaned && Array.isArray(this._originalRecord.images)) {
             this.cleanupImages(this._originalRecord.images.filter(url => !payload.images.includes(url)))
           }
           finish(syncResult)
         })
       }
-      wx.hideLoading()
+      hideSaveLoading()
+      if (this._addUnloaded) return
       this.setData({ saving: false })
+      if (this._addActive === false) return
       const conflict = res.result && res.result.error === 'record changed'
       wx.showToast({ title: conflict ? '记录已更新，请返回重新打开' : (isEdit ? '修改失败' : '保存失败'), icon: 'none' })
     }).catch(err => {
-      wx.hideLoading()
-      this.setData({ saving: false })
+      hideSaveLoading()
       console.error(err)
-      wx.showToast({ title: isEdit ? '修改失败' : '保存失败', icon: 'none' })
+      if (this._addUnloaded) return
+      this.setData({ saving: false })
+      if (this._addActive !== false) wx.showToast({ title: isEdit ? '修改失败' : '保存失败', icon: 'none' })
     })
   },
 
@@ -929,8 +1028,9 @@ Page({
               })
               return
             }
-            const title = syncResult && syncResult.message ? `已删除，${syncResult.message}`.slice(0, 40) : '已删除'
-            wx.showToast({ title, icon: 'success', duration: syncResult && syncResult.message ? 2500 : 1500 })
+            const hasSyncMsg = Boolean(syncResult && syncResult.message)
+            const title = hasSyncMsg ? `已删除，${syncResult.message}`.slice(0, 40) : '已删除'
+            wx.showToast({ title, icon: hasSyncMsg ? 'none' : 'success', duration: hasSyncMsg ? 2500 : 1500 })
             setTimeout(() => this.finishMutation(familyCode, () => wx.navigateBack()), 800)
           })
           return syncTrial().then(syncResult => {

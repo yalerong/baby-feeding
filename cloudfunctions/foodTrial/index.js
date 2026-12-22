@@ -44,16 +44,29 @@ async function setTrialMode(familyCode, mode, today) {
       return { success: false, error: `有 ${competing.map(item => item.foodName).join('、')} 同时在试吃中，严格模式只能保留一种；先在列表里撤销或等它们解锁后再切换` }
     }
   }
-  const res = await db.collection('families').where({ familyCode }).limit(1).get()
-  const doc = res.data && res.data[0]
+  let doc = null
+  try {
+    const res = await db.collection('families').where({ familyCode }).limit(1).get()
+    doc = res.data && res.data[0]
+  } catch (err) {
+    if (!isCollectionMissing(err)) throw err
+    await db.createCollection('families').catch(() => {})
+  }
   if (doc) {
     await db.collection('families').doc(doc._id).update({ data: { trialMode: mode, updateTime: db.serverDate() } })
     return { success: true, settings: { trialMode: mode } }
   }
   // 没有家庭文档时用固定 _id 创建：两位家长同时切换只会有一个建成，另一个撞主键后改走更新
   const documentId = `family_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
+  const familyDoc = { _id: documentId, familyCode, members: [], trialMode: mode, createTime: db.serverDate() }
   try {
-    await db.collection('families').add({ data: { _id: documentId, familyCode, members: [], trialMode: mode, createTime: db.serverDate() } })
+    try {
+      await db.collection('families').add({ data: familyDoc })
+    } catch (addErr) {
+      if (!isCollectionMissing(addErr)) throw addErr
+      await db.createCollection('families').catch(() => {})
+      await db.collection('families').add({ data: familyDoc })
+    }
   } catch (err) {
     const raced = await db.collection('families').where({ _id: documentId, familyCode }).limit(1).get()
     if (!raced.data || !raced.data[0]) throw err

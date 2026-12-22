@@ -248,11 +248,14 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
     })
   },
 
-  applyLoadedWeek(generated, saved, draft) {
+  applyLoadedWeek(generated, saved, draft, options = {}) {
     const context = this.captureMenuContext()
     const requestVersion = this._weekRequestVersion
     if (!this.isMenuContextCurrent(context)) return
     const plan = draft || (saved ? this.mergeSavedPlan(generated, saved) : this.decoratePlan(generated))
+    const keepDayIndex = options.preserveSelectedDay && this.data.currentPlan &&
+      this.data.currentPlan.weekStart === plan.weekStart
+      ? this.data.selectedDayIndex : null
     this.setData({
       currentPlan: plan,
       ageMonth: plan.ageMonth,
@@ -263,7 +266,9 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
     }, () => {
       if (!this.isMenuContextCurrent(context) || this._weekRequestVersion !== requestVersion) return
       this.updatePlanningNotice(plan)
-      this.syncSelectedDay(this.getDefaultDayIndex(plan))
+      const dayIndex = keepDayIndex !== null && keepDayIndex >= 0 && keepDayIndex < (plan.days || []).length
+        ? keepDayIndex : this.getDefaultDayIndex(plan)
+      this.syncSelectedDay(dayIndex)
       if (this.data.viewMode === 'catalog') this.buildCatalog(plan.ageMonth)
       if (this.data.viewMode === 'shopping') this.buildShoppingListView(this.data.shoppingScope)
     })
@@ -322,20 +327,27 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
     try {
       if (!wx.cloud || !wx.cloud.database) return
       const db = wx.cloud.database()
-      this._menuWatcher = db.collection('weekly_menus')
+      const watcher = db.collection('weekly_menus')
         .where({ familyCode, weekStart })
         .watch({
           onChange: snapshot => {
             if (!this.isMenuContextCurrent(context) || this._weekRequestVersion !== requestVersion ||
               this.data.weekStart !== weekStart || this._menuSyncKey !== key || this.data.dirty) return
             const saved = familyRecordSync.recordsFromWatchSnapshot(snapshot)[0] || null
-            this.applyLoadedWeek(generated, saved, null)
+            this.applyLoadedWeek(generated, saved, null, { preserveSelectedDay: true })
           },
           onError: err => {
             if (this.isMenuContextCurrent(context)) console.error(err)
+            if (this._menuSyncKey === key) this._menuSyncKey = ''
+            if (this._menuWatcher === watcher) {
+              this._menuWatcher = null
+              Promise.resolve(watcher.close()).catch(() => {})
+            }
           }
         })
+      this._menuWatcher = watcher
     } catch (err) {
+      if (this._menuSyncKey === key) this._menuSyncKey = ''
       console.error(err)
     }
   },
@@ -343,8 +355,9 @@ Page(Object.assign({}, trialMethods, libraryMethods, {
   stopMenuSync() {
     this._menuSyncKey = ''
     if (this._menuWatcher) {
-      this._menuWatcher.close()
+      const watcher = this._menuWatcher
       this._menuWatcher = null
+      Promise.resolve(watcher.close()).catch(() => {})
     }
   },
 

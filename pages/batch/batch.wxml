@@ -16,7 +16,7 @@
       <text class="add-row" bindtap="addRow" wx:if="{{rows.length < maxRows}}">+ 添加一行</text>
     </view>
 
-    <view class="batch-row" wx:for="{{rows}}" wx:key="index">
+    <view class="batch-row" wx:for="{{rows}}" wx:key="rowId">
       <view class="row-main">
         <picker class="time-picker" mode="time" value="{{item.time}}" data-index="{{index}}" bindchange="bindTimeChange">
           <view class="time-value {{item.time ? '' : 'placeholder'}}">{{item.time || '时间'}}</view>

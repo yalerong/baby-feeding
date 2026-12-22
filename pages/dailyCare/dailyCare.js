@@ -70,6 +70,14 @@ Page({
       this._pendingSave = null
       this.resetForm(today, [], itemName)
       wx.showToast({ title, icon: 'success' })
+    } else if (this.data.today && this.data.today !== today) {
+      this._addRequest = null
+      if (!this.data.editingId && !this._manualDateTime) {
+        this.setData({
+          formDate: today,
+          formTime: dateUtil.nowTimeStr()
+        })
+      }
     } else if (!this.data.editingId && !this._manualDateTime && !this._addRequest) {
       this.setData({
         formDate: today,
@@ -192,11 +200,18 @@ Page({
   },
 
   retryLoad() {
-    if (!this.data.loading) return this.fetchData()
+    if (this.data.loading) return
+    const today = dateUtil.todayStr()
+    if (this.data.today && this.data.today !== today) {
+      this.onShow()
+      return
+    }
+    return this.fetchData(this.data.familyCode, today)
   },
 
   resetForm(today = this.data.today || dateUtil.todayStr(), records = this._rawRecords || [], keepItem = '') {
     this._editOriginal = null
+    this._addRequest = null
     this._manualDateTime = false
     this._formDirty = false
     this._dosageTouched = false
@@ -300,6 +315,7 @@ Page({
     const id = e.currentTarget.dataset.id
     const target = (this._rawRecords || []).find(item => item._id === id)
     if (!target) return
+    this._addRequest = null
     this._formDirty = true
     this._dosageTouched = true
     this._dosageTouchedForItem = String(target.itemName || '').trim()
@@ -387,9 +403,12 @@ Page({
       }
       this.setData({ saving: false, today: dateUtil.todayStr() })
       wx.showToast({ title, icon: 'success' })
+      const addedRecord = !editingId
+        ? (res.result.existing || { _id: res.result._id || `local_${Date.now()}`, familyCode, ...data })
+        : null
       const updatedLocal = editingId
         ? (this._rawRecords || []).map(r => (r._id === editingId ? { ...r, ...(res.result.data || request.changes) } : r))
-        : [{ _id: res.result._id || `local_${Date.now()}`, familyCode, ...data }, ...(this._rawRecords || [])]
+        : [addedRecord, ...(this._rawRecords || []).filter(r => r && r._id !== addedRecord._id)]
       this._rawRecords = dailyCare.sortCareDesc(updatedLocal)
       this.setData({
         homeItemOptions: buildHomeItemOptions(this._rawRecords, this.data.plan),
@@ -534,7 +553,13 @@ Page({
 
   setTimelineDays(e) {
     const days = Number(e.currentTarget.dataset.days) === 30 ? 30 : 14
-    this.rebuildTimeline(days, this.data.today)
+    const today = dateUtil.todayStr()
+    if (this.data.today && this.data.today !== today) {
+      this.setData({ timelineDays: days })
+      this.onShow()
+      return
+    }
+    this.rebuildTimeline(days, today)
   },
 
   copyFollowupSummary() {

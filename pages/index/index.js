@@ -134,7 +134,9 @@ Page({
       this._careRetries = null
       this.setData({
         dailyReview: emptyDailyReview(),
-        dailyCareCard: { visible: false, items: [] }
+        dailyCareCard: { visible: false, items: [] },
+        supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
+        vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' }
       })
       this.stopFeedingSync()
       this.stopSupplementSync()
@@ -150,8 +152,6 @@ Page({
       this._dailyCareMutationRev = 0
       this.setData({
         quickRetryAt: '', quickFormula: '', quickWaterMl: '', quickSaving: false,
-        supplementReminder: { ...this.data.supplementReminder, visible: false, taken: false, name: '' },
-        vaccineAlert: { visible: false, overdueCount: 0, upcomingCount: 0, totalCount: 0, isOverdue: false, title: '', desc: '' },
         healthAlert: { visible: false, isFever: false, title: '', desc: '' },
         feedingPeriodRecommendations: {
           daytime: { minutes: 240, sampleCount: 0, usingDefault: true },
@@ -305,9 +305,11 @@ Page({
         }, () => this.refreshSinceLastFeeding())
       }
 
+      const currentReminder = dateUtil.supplementReminder(wx.getStorageSync('babyBirthDate') || '', today)
       if (supplementName && result.supplementTaken !== null &&
-        this.data.todayDate === today && this.data.supplementReminder.name === supplementName) {
-        this.applySupplementReminder(reminder, !!result.supplementTaken)
+        this.data.todayDate === today && this.data.currentDate === today &&
+        currentReminder.name === supplementName) {
+        this.applySupplementReminder(currentReminder, !!result.supplementTaken)
       }
 
       if (vaccineAlertUntil && Array.isArray(result.upcomingVaccines) && this.data.todayDate === today) {
@@ -330,6 +332,7 @@ Page({
           if (!recentRecords.some(r => r._id === record._id)) recentRecords.push(record)
         })
         this._dailyCareLocalAdds = localAdds
+        this._careRetries = null
         this._dailyCareState = {
           plan: result.dailyCare.plan,
           todayRecords,
@@ -368,6 +371,10 @@ Page({
     this._homeReadSeq = (this._homeReadSeq || 0) + 1
     this._dailyReviewRequestDate = ''
     this._dailyReviewSummarySeq = 0
+    if (this._quickLoading) {
+      this._quickLoading = false
+      wx.hideLoading()
+    }
     this.stopSinceTimer()
     this.stopSupplementSync()
     this.stopFeedingSync()
@@ -533,7 +540,9 @@ Page({
       return
     }
 
-    this.applySupplementReminder(reminder, this.data.supplementReminder.taken)
+    const sameReminder = this.data.supplementReminder.name === reminder.name &&
+      this.data.supplementReminder.day === reminder.day
+    this.applySupplementReminder(reminder, sameReminder ? this.data.supplementReminder.taken : false)
 
     const date = this.data.todayDate
     this.startSupplementSync(reminder, date)
@@ -599,7 +608,7 @@ Page({
     try {
       if (!wx.cloud || !wx.cloud.database) return
       const db = wx.cloud.database()
-      this._supplementWatcher = db.collection('supplement_records')
+      const watcher = db.collection('supplement_records')
         .where({
           familyCode: this.data.familyCode,
           date,
@@ -612,9 +621,16 @@ Page({
           },
           onError: err => {
             console.error(err)
+            if (this._supplementSyncKey === key) this._supplementSyncKey = ''
+            if (this._supplementWatcher === watcher) {
+              this._supplementWatcher = null
+              Promise.resolve(watcher.close()).catch(() => {})
+            }
           }
         })
+      this._supplementWatcher = watcher
     } catch (err) {
+      if (this._supplementSyncKey === key) this._supplementSyncKey = ''
       console.error(err)
     }
   },
@@ -622,40 +638,52 @@ Page({
   stopSupplementSync() {
     this._supplementSyncKey = ''
     if (this._supplementWatcher) {
-      this._supplementWatcher.close()
+      const watcher = this._supplementWatcher
       this._supplementWatcher = null
+      Promise.resolve(watcher.close()).catch(() => {})
     }
   },
 
   toggleSupplementTaken() {
     const reminder = this.data.supplementReminder
     if (!reminder.name || this._supplementSaving) return
+    const requestDate = todayStr()
+    if (requestDate !== this.data.todayDate) return this.onShow()
 
+    const familyCode = this.data.familyCode
+    const generation = this._homeGeneration
     const nextTaken = !reminder.taken
     this._supplementSaving = true
     wx.cloud.callFunction({
       name: 'supplement',
       data: {
         action: 'set',
-        familyCode: this.data.familyCode,
-        date: this.data.todayDate,
+        familyCode,
+        date: requestDate,
         name: reminder.name,
         taken: nextTaken
       }
     }).then(res => {
       this._supplementSaving = false
+      const stillCurrent = this._homeActive !== false && this._homeGeneration === generation &&
+        this.data.familyCode === familyCode && this.data.todayDate === requestDate &&
+        this.data.currentDate === requestDate && this.data.supplementReminder.name === reminder.name
       if (res.result && res.result.success) {
+        pageSnapshot.invalidate('supplement')
+        pageSnapshot.invalidate('home')
+        if (!stillCurrent) return
         this.applySupplementReminder(reminder, nextTaken)
         wx.showToast({
           title: nextTaken ? '已标记' : '已取消',
           icon: 'none'
         })
-      } else {
+      } else if (stillCurrent) {
         wx.showToast({ title: supplementSync.operationFailureTitle(res), icon: 'none' })
       }
     }).catch(err => {
       this._supplementSaving = false
       console.error(err)
+      if (this._homeActive === false || this._homeGeneration !== generation || this.data.familyCode !== familyCode) return
       wx.showToast({ title: supplementSync.operationFailureTitle(err), icon: 'none' })
     })
   },
@@ -749,7 +777,7 @@ Page({
     try {
       if (!wx.cloud || !wx.cloud.database) return
       const db = wx.cloud.database()
-      this._feedingWatcher = db.collection('feeding_records')
+      const watcher = db.collection('feeding_records')
         .where({ familyCode, date })
         .orderBy('time', 'asc')
         .orderBy('_id', 'asc')
@@ -763,9 +791,16 @@ Page({
           },
           onError: err => {
             console.error(err)
+            if (this._feedingSyncKey === key) this._feedingSyncKey = ''
+            if (this._feedingWatcher === watcher) {
+              this._feedingWatcher = null
+              Promise.resolve(watcher.close()).catch(() => {})
+            }
           }
         })
+      this._feedingWatcher = watcher
     } catch (err) {
+      if (this._feedingSyncKey === key) this._feedingSyncKey = ''
       console.error(err)
     }
   },
@@ -773,8 +808,9 @@ Page({
   stopFeedingSync() {
     this._feedingSyncKey = ''
     if (this._feedingWatcher) {
-      this._feedingWatcher.close()
+      const watcher = this._feedingWatcher
       this._feedingWatcher = null
+      Promise.resolve(watcher.close()).catch(() => {})
     }
   },
 
@@ -864,8 +900,9 @@ Page({
       data: { action: 'get', familyCode: this.data.familyCode, date: reviewDate }
     }).then(res => {
       if (!current()) return null
-      if (feedingAudit.getPreviousDayReviewDate(this.data.todayDate) !== reviewDate) return
-      if (res.result && res.result.success && res.result.confirmed) {
+      if (feedingAudit.getPreviousDayReviewDate(this.data.todayDate) !== reviewDate) return null
+      if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'dailyReview failed')
+      if (res.result.confirmed) {
         this.setData({ dailyReview: emptyDailyReview() })
         return null
       }
@@ -875,7 +912,8 @@ Page({
       })
     }).then(res => {
       if (!current() || !res || feedingAudit.getPreviousDayReviewDate(this.data.todayDate) !== reviewDate) return
-      this.showDailyReview(reviewDate, (res.result && res.result.data) || [])
+      if (!res.result || !res.result.success) throw new Error((res.result && res.result.error) || 'getRecords failed')
+      this.showDailyReview(reviewDate, res.result.data || [])
     }).catch(err => {
       if (!current()) return
       this._dailyReviewRequestDate = ''
@@ -911,26 +949,27 @@ Page({
     try {
       const night = await readReviewNight(familyCode, todayDate)
       if (!current()) return
+      const latest = this.data.dailyReview
       this.setData({ dailyReview: {
-        ...review, loading: false, loadFailed: false, saved: !!night,
-        rating: night ? night.rating : review.rating,
-        note: night ? night.note || '' : review.note
+        ...latest, loading: false, loadFailed: false, saved: !!night,
+        rating: night ? night.rating : latest.rating,
+        note: night ? night.note || '' : latest.note
       } })
     } catch (err) {
-      if (current()) this.setData({ dailyReview: { ...review, loading: false, loadFailed: true } })
+      if (current()) this.setData({ dailyReview: { ...this.data.dailyReview, loading: false, loadFailed: true } })
     }
   },
 
   selectReviewRating(e) {
     const { rating } = e.currentTarget.dataset
     const review = this.data.dailyReview
-    if (review.saved || review.saving || !sleepLog.getNightRatingMeta(rating)) return
+    if (review.saved || review.loading || review.saving || !sleepLog.getNightRatingMeta(rating)) return
     this.setData({ dailyReview: { ...review, rating } })
   },
 
   bindReviewNote(e) {
     const review = this.data.dailyReview
-    if (!review.saved && !review.saving) this.setData({ dailyReview: { ...review, note: e.detail.value } })
+    if (!review.saved && !review.loading && !review.saving) this.setData({ dailyReview: { ...review, note: e.detail.value } })
   },
 
   confirmDailyReview() {
@@ -1049,7 +1088,10 @@ Page({
   },
 
   retryDailyCare() {
-    this.loadHomeSummary(this.data.currentDate, this.data.todayDate)
+    this._homeSummaryUnavailable = false
+    const today = todayStr()
+    if (this.data.todayDate && this.data.todayDate !== today) return this.onShow()
+    this.loadHomeSummary(this.data.currentDate || today, today)
   },
 
   quickLogDailyCare(e) {
@@ -1103,9 +1145,10 @@ Page({
       if (this._homeActive === false) return
       this.setData({ dailyCareSaving: false })
       if (saveDate !== this.data.todayDate) return this.onShow()
+      const toastTitle = `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`
       wx.showToast(res.result.existing
         ? { title: '已登记，未重复添加', icon: 'none' }
-        : { title: `已登记 ${name}${cleanDosage ? ' ' + cleanDosage : ''}`, icon: 'success' })
+        : { title: toastTitle, icon: toastTitle.length > 7 ? 'none' : 'success' })
       if (this._dailyCareState) {
         if (!this._dailyCareState.todayRecords.some(r => r._id === added._id)) {
           this._dailyCareState.todayRecords.push(added)
@@ -1228,7 +1271,13 @@ Page({
     }
 
     this.setData({ quickSaving: true })
+    this._quickLoading = true
     wx.showLoading({ title: '保存中...', mask: true })
+    const hideQuickLoading = () => {
+      if (!this._quickLoading) return
+      this._quickLoading = false
+      wx.hideLoading()
+    }
     // 回包丢失时继续提交原时间和编号，成功后相同用量也可以另记一次。
     const key = JSON.stringify([familyCode, formula, waterMl])
     if (!this._quickRequest || this._quickRequest.key !== key) {
@@ -1238,7 +1287,7 @@ Page({
     const failed = () => {
       if (this.data.familyCode !== familyCode) return
       this.setData({ quickSaving: false, quickRetryAt: saveDate + ' ' + time })
-      wx.showToast({ title: '未确认保存结果，请重试', icon: 'none' })
+      if (this._homeActive !== false) wx.showToast({ title: '未确认保存结果，请重试', icon: 'none' })
     }
     wx.cloud.callFunction({
       name: 'addRecord',
@@ -1255,14 +1304,17 @@ Page({
         stoolDesc: ''
       }
     }).then(res => {
-      wx.hideLoading()
+      hideQuickLoading()
       if (this.data.familyCode !== familyCode) return
       if (res.result && res.result.success) {
         this._quickRequest = null
-        feedingReminderCache.clearForToday(familyCode, saveDate)
-        wx.showToast({ title: '已保存', icon: 'success' })
+        const nowToday = todayStr()
+        feedingReminderCache.clearForToday(familyCode, nowToday)
+        if (saveDate !== nowToday) feedingReminderCache.clearForToday(familyCode, saveDate)
         this.setData({ quickFormula: '', quickWaterMl: '', quickRetryAt: '', quickSaving: false })
-        if (saveDate !== this.data.todayDate) {
+        if (this._homeActive === false) return
+        wx.showToast({ title: '已保存', icon: 'success' })
+        if (saveDate !== this.data.todayDate || nowToday !== this.data.todayDate) {
           this.onShow()
         } else if (this.data.currentDate === this.data.todayDate) {
           this.fetchRecords(this.data.todayDate)
@@ -1271,7 +1323,7 @@ Page({
         failed()
       }
     }).catch(() => {
-      wx.hideLoading()
+      hideQuickLoading()
       failed()
     })
   }

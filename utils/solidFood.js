@@ -142,16 +142,37 @@ function rankFrequentDishes({ records, ageMonth, limit, customDishes, libraryDis
   })
   ;(customDishes || []).forEach(dish => {
     if (!dish || !dish.name) return
-    const key = `custom:${dish.name}`
+    const existingByName = order.find(k => counts[k] && counts[k].name === dish.name)
+    const key = existingByName || `custom:${dish.name}`
     if (!counts[key]) {
       counts[key] = { id: '', name: dish.name, count: 0, foods: [], pinned: false }
       order.push(key)
     }
+    counts[key].id = ''
     counts[key].pinned = true
     counts[key].foods = (dish.foods || []).slice()
     counts[key].customEmoji = dish.imageEmoji || '🍱'
   })
-  const entries = order.map(key => counts[key]).sort((left, right) => right.count - left.count)
+  // 历史记录中可能同时出现同名的内置菜与自定义菜，合并为一条避免重复卡片和重复 wx:key。
+  const byName = new Map()
+  order.forEach(key => {
+    const item = counts[key]
+    const prev = byName.get(item.name)
+    if (!prev) {
+      byName.set(item.name, { ...item })
+      return
+    }
+    prev.count += item.count
+    prev.pinned = prev.pinned || item.pinned
+    if (item.pinned || !prev.id) {
+      if (item.id && !prev.pinned) prev.id = item.id
+      if (item.foods && item.foods.length) prev.foods = item.foods.slice()
+      if (item.customEmoji) prev.customEmoji = item.customEmoji
+    } else if (item.foods && item.foods.length && (!prev.foods || !prev.foods.length)) {
+      prev.foods = item.foods.slice()
+    }
+  })
+  const entries = Array.from(byName.values()).sort((left, right) => right.count - left.count)
   const pinned = entries.filter(item => item.pinned)
   const others = entries.filter(item => !item.pinned).slice(0, Math.max(0, max - Math.min(pinned.length, max)))
   const result = entries
@@ -204,6 +225,7 @@ function plannedDishesForDate(plan, date, mealLabels = menuData.MEAL_LABELS) {
           }, [])
       )
       result.push({
+        key: `${mealType}-${result.length}-${catalogDish ? catalogDish.id : dish.name}`,
         id: catalogDish ? catalogDish.id : '',
         name: dish.name,
         imageEmoji: dish.imageEmoji || (catalogDish ? catalogDish.imageEmoji : '🍱'),

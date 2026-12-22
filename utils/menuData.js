@@ -541,8 +541,12 @@ const FOOD_ALIASES = {
   '花椰菜': '西兰花',
   '面条': '小麦面食',
   '面片': '小麦面食',
-  '馒头': '小麦面食'
+  '馒头': '小麦面食',
+  '鳄梨': '牛油果'
 }
+
+// 含单字食材“梨”但实际不是梨的常见复合词：未作为独立食材入词典时先遮罩，避免被误识别为“梨”。
+const NON_SUBSTRING_COMPOUNDS = ['凤梨']
 
 // 菜库里出现过的全部规范食材名
 function getKnownFoodNames() {
@@ -572,6 +576,16 @@ function matchFoodsInName(name, extraFoods) {
   })
   const keys = Object.keys(dict).sort((left, right) => right.length - left.length)
   const masked = new Array(text.length).fill(false)
+  NON_SUBSTRING_COMPOUNDS.forEach(compound => {
+    if (dict[compound]) return
+    let from = 0
+    while (from <= text.length - compound.length) {
+      const index = text.indexOf(compound, from)
+      if (index < 0) break
+      for (let i = index; i < index + compound.length; i++) masked[i] = true
+      from = index + compound.length
+    }
+  })
   const hits = []
   keys.forEach(key => {
     let from = 0
@@ -648,18 +662,26 @@ function getDishById(id) {
   return DISHES.find(dish => dish.id === id) || null
 }
 
+function effectiveAgeMonth(ageMonth) {
+  const value = Number(ageMonth)
+  if (!Number.isFinite(value)) return ageMonth
+  return value > 24 ? 24 : value
+}
+
 function getDishesFor(ageMonth, mealType, excludedIngredients) {
+  const targetAge = effectiveAgeMonth(ageMonth)
   const excluded = excludedIngredients || []
   return DISHES.filter(dish =>
-    dish.ageMinMonth <= ageMonth &&
-    dish.ageMaxMonth >= ageMonth &&
+    dish.ageMinMonth <= targetAge &&
+    dish.ageMaxMonth >= targetAge &&
     dish.mealTypes.includes(mealType) &&
     !dishContainsExcluded(dish, excluded)
   )
 }
 
 function getMealTypesForAge(ageMonth) {
-  const config = AGE_MEAL_TYPES.find(item => ageMonth >= item.min && ageMonth <= item.max)
+  const targetAge = effectiveAgeMonth(ageMonth)
+  const config = AGE_MEAL_TYPES.find(item => targetAge >= item.min && targetAge <= item.max)
   return config ? config.meals : []
 }
 
@@ -693,9 +715,10 @@ function matchesAgeRange(dish, ageRange) {
 
 function getDishCatalog(filters) {
   const options = typeof filters === 'number' ? { ageMonth: filters } : (filters || {})
+  const targetAge = typeof options.ageMonth === 'number' ? effectiveAgeMonth(options.ageMonth) : null
   const dishes = DISHES.filter(dish => {
-    const ageMatch = typeof options.ageMonth === 'number'
-      ? dish.ageMinMonth <= options.ageMonth && dish.ageMaxMonth >= options.ageMonth
+    const ageMatch = targetAge !== null
+      ? dish.ageMinMonth <= targetAge && dish.ageMaxMonth >= targetAge
       : matchesAgeRange(dish, options.ageRange)
     const mealMatch = !options.mealType || options.mealType === 'all' || dish.mealTypes.includes(options.mealType)
     const nutritionMatch = !options.nutritionTag || options.nutritionTag === 'all' || dish.nutritionTags.includes(options.nutritionTag)
@@ -828,6 +851,16 @@ function generateWeeklyMenu({ birthDate, weekStart, excludedIngredients, unlocke
     }
   }
 
+  const previewDay = days.find(day => day && day.meals && (
+    (Array.isArray(day.meals.lunch) && day.meals.lunch.length > 0) ||
+    MEAL_TYPES.some(type => Array.isArray(day.meals[type]) && day.meals[type].length > 0)
+  ))
+  const previewDishes = previewDay
+    ? (Array.isArray(previewDay.meals.lunch) && previewDay.meals.lunch.length > 0
+      ? previewDay.meals.lunch
+      : (previewDay.meals[MEAL_TYPES.find(type => Array.isArray(previewDay.meals[type]) && previewDay.meals[type].length > 0)] || []))
+    : []
+
   return {
     status: 'ready',
     birthDate,
@@ -835,6 +868,7 @@ function generateWeeklyMenu({ birthDate, weekStart, excludedIngredients, unlocke
     ageMonth,
     stage,
     days,
+    previewDishes,
     lockedFallback: planHasLockedFallback(days),
     nutritionSummary: summarizeNutrition(days),
     mealTypes: getMealTypesForAge(ageMonth),
@@ -895,5 +929,6 @@ module.exports = {
   generateWeeklyMenu,
   generateMonthlyMenu,
   pickReplacementDish,
+  weekStartFor,
   getDefaultPlanningWeekStart
 }
