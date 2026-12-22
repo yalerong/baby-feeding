@@ -16,9 +16,12 @@
     </view>
     <view class="form-item">
       <text class="form-label">实际接种</text>
-      <picker mode="date" value="{{actualDate}}" end="{{today}}" bindchange="bindActualChange" disabled="{{loading || saving}}">
-        <view class="picker-value {{actualDate ? '' : 'placeholder'}}">{{actualDate || '未接种'}}</view>
-      </picker>
+      <view class="actual-date-wrap">
+        <picker mode="date" value="{{actualDate}}" end="{{today}}" bindchange="bindActualChange" disabled="{{loading || saving}}">
+          <view class="picker-value {{actualDate ? '' : 'placeholder'}}">{{actualDate || '未接种'}}</view>
+        </picker>
+        <text wx:if="{{actualDate && !loading && !saving}}" class="clear-date-btn" bindtap="clearActualDate">清除</text>
+      </view>
     </view>
     <view class="form-item">
       <text class="form-label">备注</text>

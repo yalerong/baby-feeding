@@ -90,6 +90,7 @@ Page({
   onHide() {
     this._statsActive = false
     this._statsSeq = (this._statsSeq || 0) + 1
+    this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     this.resetChartTouch()
     if (this._statsLoading) wx.hideLoading()
     this._statsLoading = false
@@ -294,6 +295,7 @@ Page({
       .filter(d => this.hasDailyRecord(d))
       .sort((a, b) => a.date.localeCompare(b.date))
     this._dailyStats = monthData
+    this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     this.resetChartTouch()
     this.setData({
       selectedMonth: this.formatMonthLabel(month),
@@ -310,6 +312,7 @@ Page({
 
   backToMonthList() {
     this._dailyStats = []
+    this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     this.resetChartTouch()
     const dailyStats = this._allDailyStats || []
     this.setData({
@@ -327,6 +330,7 @@ Page({
 
   drawChart(dailyStats) {
     if (this._statsActive === false) return
+    const drawSeq = this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     if (!dailyStats || dailyStats.length === 0) {
       this.setData({ chartHitAreas: [], selectedChartItem: null })
       withChartCanvas('#chartCanvas', this.data.pixelRatio, () => {})
@@ -335,9 +339,11 @@ Page({
     const data = [...dailyStats].sort((a, b) => a.date.localeCompare(b.date))
     const seq = this._statsSeq
     const viewMode = this.data.viewMode
+    const selectedMonth = this.data.selectedMonth
 
     withChartCanvas('#chartCanvas', this.data.pixelRatio, (ctx, width, height) => {
-      if (this._statsActive === false || this._statsSeq !== seq || this.data.viewMode !== viewMode) return
+      if (this._statsActive === false || this._statsSeq !== seq || this._chartDrawSeq !== drawSeq ||
+          this.data.viewMode !== viewMode || this.data.selectedMonth !== selectedMonth) return
       const padding = { top: 60, right: 15, bottom: 50, left: 45 }
       const chartW = width - padding.left - padding.right
       const chartH = height - padding.top - padding.bottom

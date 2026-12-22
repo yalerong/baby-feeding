@@ -99,6 +99,23 @@ Page({
     this.onHide()
   },
 
+  onPullDownRefresh() {
+    const done = () => {
+      if (typeof wx.stopPullDownRefresh === 'function') wx.stopPullDownRefresh()
+    }
+    const today = dateUtil.todayStr()
+    if (this.data.today && this.data.today !== today) {
+      this.onShow()
+      done()
+      return
+    }
+    Promise.resolve(this.fetchRecords(this.data.selectedDate, this.data.familyCode)).then(done, done)
+  },
+
+  shouldResyncOnError(message) {
+    return /已变化|已结束|已有进行中|已记录|已清除|record not found/i.test(String(message || ''))
+  },
+
   canRenderMutation(familyCode) {
     return !this._unloaded && this._active !== false && this.data.familyCode === familyCode
   },
@@ -310,6 +327,7 @@ Page({
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       wx.showToast({ title: err.message || '保存失败', icon: 'none' })
+      if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
     })
   },
 
@@ -371,7 +389,13 @@ Page({
     }).then(res => {
       if (this._savingOp === op) this._savingOp = null
       if (!res.result || !res.result.success) {
-        throw new Error((res.result && res.result.error) || '开始失败')
+        const msg = (res.result && res.result.error) || '开始失败'
+        if (res.result && res.result.existing && this.canRenderMutation(familyCode)) {
+          this.setData({ saving: false })
+          wx.showToast({ title: msg, icon: 'none' })
+          return this.fetchRecords(this.data.selectedDate, familyCode)
+        }
+        throw new Error(msg)
       }
       pageSnapshot.invalidate('sleep')
       if (!this.canRenderMutation(familyCode)) return
@@ -384,6 +408,7 @@ Page({
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       wx.showToast({ title: err.message || '开始失败', icon: 'none' })
+      if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
     })
   },
 
@@ -422,6 +447,7 @@ Page({
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       wx.showToast({ title: err.message || '结束失败', icon: 'none' })
+      if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
     })
   },
 
@@ -459,6 +485,7 @@ Page({
           if (!this.canRenderMutation(familyCode)) return
           this.setData({ saving: false })
           wx.showToast({ title: err.message || '取消失败', icon: 'none' })
+          if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
         })
       }
     })
@@ -686,6 +713,7 @@ Page({
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       wx.showToast({ title: err.message || '保存失败', icon: 'none' })
+      if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
     })
   },
 
@@ -724,6 +752,7 @@ Page({
           if (!this.canRenderMutation(familyCode)) return
           this.setData({ saving: false })
           wx.showToast({ title: err.message || '删除失败', icon: 'none' })
+          if (this.shouldResyncOnError(err.message)) return this.fetchRecords(this.data.selectedDate, familyCode)
         })
       }
     })

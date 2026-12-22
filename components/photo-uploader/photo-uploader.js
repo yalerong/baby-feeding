@@ -96,6 +96,12 @@ Component({
       }
 
       this._choosing = true
+      let loadingShown = false
+      const hideUploadLoading = () => {
+        if (!loadingShown) return
+        loadingShown = false
+        wx.hideLoading()
+      }
       try {
         const pickRes = await wx.chooseMedia({
           count: remain,
@@ -105,10 +111,11 @@ Component({
         })
 
         const files = pickRes.tempFiles || []
-        if (!files.length) return
+        if (!files.length || this._photoActive === false) return
 
         this.setData({ uploading: true })
         wx.showLoading({ title: "上传中...", mask: true })
+        loadingShown = true
 
         const uploaded = []
         let failed = false
@@ -125,6 +132,8 @@ Component({
           }
         }
 
+        hideUploadLoading()
+        if (this._photoActive === false) return
         if (uploaded.length) {
           const nextList = this.data.imageList.concat(uploaded).slice(0, this.properties.maxCount)
           this.setData({ imageList: nextList })
@@ -132,12 +141,14 @@ Component({
         }
         if (failed) wx.showToast({ title: uploaded.length ? "部分照片上传失败，请重试" : "上传失败，请重试", icon: "none" })
       } catch (err) {
+        hideUploadLoading()
+        if (this._photoActive === false) return
         if (err && err.errMsg && err.errMsg.includes("cancel")) return
         wx.showToast({ title: "上传失败，请重试", icon: "none" })
       } finally {
         this._choosing = false
-        wx.hideLoading()
-        this.setData({ uploading: false })
+        hideUploadLoading()
+        if (this._photoActive !== false) this.setData({ uploading: false })
       }
     },
 

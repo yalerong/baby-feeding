@@ -489,7 +489,7 @@ Page({
 
   goEdit(e) {
     const id = e.currentTarget.dataset.id
-    wx.navigateTo({ url: '/pages/growthEdit/growthEdit?id=' + id })
+    wx.navigateTo({ url: '/pages/growthEdit/growthEdit?id=' + encodeURIComponent(id) })
   },
 
   copyCheckupSummary() {

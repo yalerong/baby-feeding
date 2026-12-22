@@ -71,7 +71,8 @@ Page({
   createEmptyRows(n) {
     const rows = []
     for (let i = 0; i < n; i++) {
-      rows.push({ time: '', breastMilk: '', formula: '', waterMl: '', stool: false, stoolDesc: '' })
+      this._rowSeq = (this._rowSeq || 0) + 1
+      rows.push({ rowId: `row_${this._rowSeq}`, time: '', breastMilk: '', formula: '', waterMl: '', stool: false, stoolDesc: '' })
     }
     return rows
   },
@@ -197,7 +198,7 @@ Page({
           total: breast + formula,
           waterMl,
           stool: r.stool,
-          stoolDesc: r.stoolDesc.trim()
+          stoolDesc: r.stool ? r.stoolDesc.trim() : ''
         })
       }
     }

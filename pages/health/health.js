@@ -299,6 +299,8 @@ Page({
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '保存失败')
       }
+      pageSnapshot.invalidate('health')
+      pageSnapshot.invalidate('home')
       if (!this.canRenderMutation(familyCode)) return
       this.setData({ saving: false })
       wx.showToast({ title: editingId ? '已更新' : '已记录', icon: 'success' })
@@ -336,6 +338,8 @@ Page({
           if (!res.result || !res.result.success) {
             throw new Error((res.result && res.result.error) || '删除失败')
           }
+          pageSnapshot.invalidate('health')
+          pageSnapshot.invalidate('home')
           if (!this.canRenderMutation(familyCode)) return
           this.setData({ saving: false })
           wx.showToast({ title: '已删除', icon: 'success' })

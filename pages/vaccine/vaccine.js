@@ -149,7 +149,7 @@ Page({
   },
 
   renderRecords(data) {
-    const source = data.slice().sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || String(a._id).localeCompare(String(b._id)))
+    const source = data.slice().sort((a, b) => String(a.plannedDate || '').localeCompare(String(b.plannedDate || '')) || String(a._id || '').localeCompare(String(b._id || '')))
     const signature = JSON.stringify([this.data.today, source])
     if (this._vaccineSignature === signature) return false
     this._vaccineSignature = signature
@@ -202,13 +202,19 @@ Page({
             if (this.renderRecords(data)) pageSnapshot.write('vaccine', context.key, data)
           },
           onError: err => {
-            if (!this.isVaccineContextCurrent(context) || this._vaccineSyncKey !== key) return
+            if (this._vaccineSyncKey === key) this._vaccineSyncKey = ''
+            if (this._vaccineWatcher === watcher) {
+              this._vaccineWatcher = null
+              Promise.resolve(watcher.close()).catch(() => {})
+            }
+            if (!this.isVaccineContextCurrent(context)) return
             console.error(err)
           }
         })
-      if (!this.isVaccineContextCurrent(context) || this._vaccineSyncKey !== key) watcher.close()
+      if (!this.isVaccineContextCurrent(context) || this._vaccineSyncKey !== key) Promise.resolve(watcher.close()).catch(() => {})
       else this._vaccineWatcher = watcher
     } catch (err) {
+      if (this._vaccineSyncKey === key) this._vaccineSyncKey = ''
       console.error(err)
     }
   },
@@ -216,8 +222,9 @@ Page({
   stopVaccineSync() {
     this._vaccineSyncKey = ''
     if (this._vaccineWatcher) {
-      this._vaccineWatcher.close()
+      const watcher = this._vaccineWatcher
       this._vaccineWatcher = null
+      Promise.resolve(watcher.close()).catch(() => {})
     }
   },
 
@@ -301,31 +308,41 @@ Page({
         if (res.tapIndex === 0) {
           wx.navigateTo({ url: '/pages/vaccineEdit/vaccineEdit?id=' + encodeURIComponent(item._id) })
         } else if (res.tapIndex === 1) {
+          const context = this._vaccineContext
+          if (!this.isVaccineContextCurrent(context) || context.deleting) return
           wx.showModal({
             title: '确认删除',
             content: `确定删除「${item.vaccineName} 第${item.dose}剂」吗？`,
             confirmColor: '#ff4d4f',
             success: (modalRes) => {
-              if (modalRes.confirm) {
-                wx.showLoading({ title: '删除中...', mask: true })
-                const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
-                wx.cloud.callFunction({
-                  name: 'batchVaccine',
-                  data: { action: 'remove', familyCode, _id: item._id }
-                }).then(res => {
-                  wx.hideLoading()
-                  if (res.result && res.result.success) {
-                    pageSnapshot.invalidate('vaccine')
-                    wx.showToast({ title: '已删除', icon: 'success' })
-                    this.loadRecords()
-                  } else {
-                    wx.showToast({ title: '删除失败', icon: 'none' })
-                  }
-                }).catch(() => {
-                  wx.hideLoading()
+              if (!modalRes.confirm || !this.isVaccineContextCurrent(context) || context.deleting) return
+              context.deleting = true
+              context.loading = true
+              wx.showLoading({ title: '删除中...', mask: true })
+              const familyCode = context.familyCode
+              wx.cloud.callFunction({
+                name: 'batchVaccine',
+                data: { action: 'remove', familyCode, _id: item._id }
+              }).then(res => {
+                context.deleting = false
+                if (res.result && res.result.success) {
+                  pageSnapshot.invalidate('vaccine')
+                  pageSnapshot.invalidate('home')
+                  if (!this.isVaccineContextCurrent(context)) return
+                  this.hideVaccineLoading(context)
+                  wx.showToast({ title: '已删除', icon: 'success' })
+                  this.loadRecords()
+                } else {
+                  if (!this.isVaccineContextCurrent(context)) return
+                  this.hideVaccineLoading(context)
                   wx.showToast({ title: '删除失败', icon: 'none' })
-                })
-              }
+                }
+              }).catch(() => {
+                context.deleting = false
+                if (!this.isVaccineContextCurrent(context)) return
+                this.hideVaccineLoading(context)
+                wx.showToast({ title: '删除失败', icon: 'none' })
+              })
             }
           })
         }

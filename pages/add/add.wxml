@@ -82,7 +82,7 @@
       <view class="solid-food-choices" wx:if="{{solidFoodPlannedDishes.length}}">
         <view class="solid-food-choices-title">📅 当日计划菜单（一键填入）</view>
         <view class="solid-food-choice-list">
-          <view wx:for="{{solidFoodPlannedDishes}}" wx:key="index" class="solid-food-choice {{(item.id ? solidFoodDishId === item.id : solidFoodName === item.name) ? 'active' : ''}}" data-dish-id="{{item.id}}" data-name="{{item.name}}" data-foods="{{item.foods}}" bindtap="selectFrequentSolidFood">
+          <view wx:for="{{solidFoodPlannedDishes}}" wx:key="key" class="solid-food-choice {{(item.id ? solidFoodDishId === item.id : (!solidFoodDishId && solidFoodName === item.name)) ? 'active' : ''}}" data-dish-id="{{item.id}}" data-name="{{item.name}}" data-foods="{{item.foods}}" bindtap="selectFrequentSolidFood">
             {{item.mealLabel}} · {{item.imageEmoji}} {{item.name}}
           </view>
         </view>
@@ -90,7 +90,7 @@
       <view class="solid-food-choices">
         <view class="solid-food-choices-title">当前月龄常吃</view>
         <view class="solid-food-choice-list">
-          <view wx:for="{{solidFoodFrequentDishes}}" wx:key="name" class="solid-food-choice {{(item.id ? solidFoodDishId === item.id : solidFoodName === item.name) ? 'active' : ''}}" data-dish-id="{{item.id}}" data-name="{{item.name}}" data-foods="{{item.foods}}" bindtap="selectFrequentSolidFood">
+          <view wx:for="{{solidFoodFrequentDishes}}" wx:key="name" class="solid-food-choice {{(item.id ? solidFoodDishId === item.id : (!solidFoodDishId && solidFoodName === item.name)) ? 'active' : ''}}" data-dish-id="{{item.id}}" data-name="{{item.name}}" data-foods="{{item.foods}}" bindtap="selectFrequentSolidFood">
             {{item.imageEmoji}} {{item.name}}
           </view>
         </view>

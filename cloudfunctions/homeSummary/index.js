@@ -53,7 +53,7 @@ async function fetchUpcomingVaccines(familyCode, vaccineAlertUntil) {
     const res = await db.collection('vaccine_records')
       .where({ familyCode, status: 'planned', plannedDate: _.lte(vaccineAlertUntil) })
       .orderBy('plannedDate', 'asc')
-      .limit(20)
+      .limit(200)
       .get()
     return (res.data || []).map(item => ({
       _id: item._id,
@@ -85,8 +85,8 @@ async function fetchRecentHealth(familyCode, recentHealthSince) {
       dosage: item.dosage
     }))
   } catch (err) {
-    // 发热/用药横幅是首页辅助信息，集合未建或查询失败时不阻塞今日记录加载。
-    console.error(err)
+    // 发热/用药横幅是首页辅助信息，集合未建时不刷错误日志，查询失败时不阻塞今日记录加载。
+    if (!isCollectionMissing(err)) console.error(err)
     return null
   }
 }

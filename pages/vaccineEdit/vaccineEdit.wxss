@@ -44,3 +44,18 @@ input[disabled] {
   color: #999;
   background: transparent;
 }
+
+.actual-date-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16rpx;
+}
+
+.clear-date-btn {
+  font-size: 24rpx;
+  color: #999;
+  padding: 6rpx 14rpx;
+  border: 1rpx solid #ddd;
+  border-radius: 20rpx;
+}

@@ -75,9 +75,11 @@ function inverseNormal(p) {
   return (low + high) / 2
 }
 
-// 返回 0–100 的百分位，保留一位小数；数值异常时返回 null
+// 返回 0–100 的百分位，保留一位小数；超出 0–60 月参考范围或数值异常时返回 null
 function percentileOf(measure, sex, month, value) {
-  const z = zAtValue(lmsAt(measure, sex, month), value)
+  const m = Number(month)
+  if (!Number.isFinite(m) || m < 0 || m > MAX_MONTH) return null
+  const z = zAtValue(lmsAt(measure, sex, m), value)
   if (z === null || !Number.isFinite(z)) return null
   return Math.round(normalCdf(z) * 1000) / 10
 }

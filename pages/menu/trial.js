@@ -303,6 +303,9 @@ module.exports = {
             wx.showToast({ title: message, icon: 'none' })
           }
         })
+      },
+      fail: () => {
+        this.setData({ trialActionBusy: false })
       }
     })
   },

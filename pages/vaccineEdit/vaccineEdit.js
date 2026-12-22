@@ -29,6 +29,7 @@ Page({
     plannedDate: '',
     originalPlannedDate: '',
     actualDate: '',
+    originalActualDate: '',
     note: '',
     today: '',
     loading: false,
@@ -111,6 +112,7 @@ Page({
           plannedDate: r.plannedDate,
           originalPlannedDate: r.plannedDate,
           actualDate: r.actualDate || '',
+          originalActualDate: r.actualDate || '',
           note: r.note || '',
           isCustom: r.category === '自定义'
         })
@@ -129,7 +131,7 @@ Page({
   },
 
   bindDoseInput(e) {
-    this.setData({ dose: parseInt(e.detail.value) || 1 })
+    this.setData({ dose: e.detail.value })
   },
 
   bindPlannedChange(e) {
@@ -139,6 +141,11 @@ Page({
 
   bindActualChange(e) {
     this.setData({ actualDate: e.detail.value })
+  },
+
+  clearActualDate() {
+    if (this.data.loading || this.data.saving) return
+    this.setData({ actualDate: '' })
   },
 
   bindNoteInput(e) {
@@ -161,7 +168,9 @@ Page({
       wx.showToast({ title: '请选择预计日期', icon: 'none' })
       return
     }
-    if (!Number.isInteger(this.data.dose) || this.data.dose < 1) {
+    const doseText = String(this.data.dose === undefined || this.data.dose === null ? '' : this.data.dose).trim()
+    const parsedDose = /^\d+$/.test(doseText) ? Number(doseText) : NaN
+    if (!Number.isInteger(parsedDose) || parsedDose < 1) {
       wx.showToast({ title: '剂次至少为1', icon: 'none' })
       return
     }
@@ -172,6 +181,7 @@ Page({
     const vaccineName = this.data.vaccineName.trim()
 
     const isCompleted = !!this.data.actualDate
+    const actualDateChanged = (this.data.actualDate || '') !== (this.data.originalActualDate || '')
     const isPlannedChanged = this.data.plannedDate !== this.data.originalPlannedDate && !this.data.isCustom
 
     const payload = {
@@ -188,7 +198,7 @@ Page({
     }
     if (this.data.isCustom) {
       payload.vaccineName = vaccineName
-      payload.dose = this.data.dose
+      payload.dose = parsedDose
     }
 
     if (this.data._id) {
@@ -201,7 +211,8 @@ Page({
             throw new Error(res.result && res.result.error)
           }
           pageSnapshot.invalidate('vaccine')
-          if (isCompleted && !this.data.isCustom) {
+          pageSnapshot.invalidate('home')
+          if ((isCompleted || actualDateChanged) && !this.data.isCustom) {
             const task = { familyCode, vaccineName, birthDate }
             this._pendingRecalculation = task
             return this.syncFollowing(task)
@@ -224,7 +235,7 @@ Page({
           record: {
             vaccineName,
             category: this.data.category,
-            dose: this.data.dose,
+            dose: parsedDose,
             plannedDate: this.data.plannedDate,
             actualDate: this.data.actualDate || '',
             status: isCompleted ? 'completed' : 'planned',
@@ -238,6 +249,7 @@ Page({
             throw new Error(res.result && res.result.error)
           }
           pageSnapshot.invalidate('vaccine')
+          pageSnapshot.invalidate('home')
           this.finishMutation(familyCode, '保存成功')
         })
         .catch(err => {
@@ -382,6 +394,7 @@ Page({
             .then(res => {
               if (res.result && res.result.success) {
                 pageSnapshot.invalidate('vaccine')
+                pageSnapshot.invalidate('home')
                 this.finishMutation(familyCode, '已删除')
               } else {
                 if (!this._editUnloaded) this.setData({ saving: false })

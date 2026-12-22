@@ -418,7 +418,7 @@
       </view>
       <view class="month-stage">{{item.ageMonth}} 月龄 · {{item.stage.texture}}</view>
       <view class="month-preview" wx:if="{{item.status === 'ready'}}">
-        <text wx:for="{{item.days[0].meals.lunch}}" wx:key="id">{{item.name}}</text>
+        <text wx:for="{{item.previewDishes || item.days[0].meals.lunch}}" wx:key="id">{{item.name}}</text>
       </view>
       <view class="month-preview" wx:else>暂未到辅食月龄</view>
     </view>

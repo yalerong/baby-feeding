@@ -5,6 +5,12 @@ const { normalizeSolidFood, normalizeImages, normalizeNote } = require('./valida
 const { normalizeMilk, normalizeWaterMl } = require('./milkValidation.js')
 const { deleteFeedingPhotos } = require('./photoCleanup.js')
 
+function isDocMissing(err) {
+  const code = err && (err.errCode || err.code)
+  const text = String((err && (err.errMsg || err.message)) || '')
+  return code === -502002 || code === 'DATABASE_DOCUMENT_NOT_EXIST' || /document.*not exist|cannot find document|not found/i.test(text)
+}
+
 exports.main = async (event) => {
   const { _id, familyCode, date, time, breastMilk, formula, stool, stoolDesc, solidFood, solidFoodDishId, solidFoodDishName, solidFoodGrams, solidFoodFoods, images } = event
   const { OPENID } = cloud.getWXContext()
@@ -28,7 +34,17 @@ exports.main = async (event) => {
     let outcome
     await db.runTransaction(async transaction => {
       const doc = transaction.collection('feeding_records').doc(_id)
-      const { data: existing } = await doc.get()
+      let existing = null
+      try {
+        const snap = await doc.get()
+        existing = snap && snap.data
+      } catch (err) {
+        if (isDocMissing(err)) {
+          outcome = { success: false, error: 'record not found' }
+          return
+        }
+        throw err
+      }
       if (!existing || existing.familyCode !== familyCode) {
         outcome = { success: false, error: existing ? 'familyCode mismatch' : 'record not found' }
         return

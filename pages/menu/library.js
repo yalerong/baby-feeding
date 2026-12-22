@@ -121,8 +121,12 @@ module.exports = {
     const { mealType, dishIndex } = e.currentTarget.dataset
     const dayIndex = this.data.selectedDayIndex
     const plan = this.data.currentPlan
-    const current = plan.days[dayIndex].meals[mealType][dishIndex]
-    const hallDishes = menuData.getDishesFor(plan.ageMonth, mealType, this.data.excludedIngredients)
+    const day = plan.days[dayIndex]
+    const current = day.meals[mealType][dishIndex]
+    const targetAge = this.data.birthDate && day && day.date
+      ? Math.max(6, dateUtil.monthsBetween(this.data.birthDate, day.date))
+      : plan.ageMonth
+    const hallDishes = menuData.getDishesFor(targetAge, mealType, this.data.excludedIngredients)
       .filter(dish => menuData.dishAllowedByUnlocked(dish, this.data.unlockedFoods))
       .map(dish => ({
         ...dish,
