@@ -25,6 +25,7 @@ Component({
   lifetimes: {
     attached() {
       this._photoActive = true
+      this._photoDetached = false
       this._photoRetryKeys = new Set()
       this.setData({
         imageList: this.properties.initialImages.slice(0, this.properties.maxCount)
@@ -33,7 +34,9 @@ Component({
     },
     detached() {
       this._photoActive = false
+      this._photoDetached = true
       this._photoReadSeq = (this._photoReadSeq || 0) + 1
+      if (this._hideUploadLoading) this._hideUploadLoading()
     }
   },
 
@@ -102,6 +105,7 @@ Component({
         loadingShown = false
         wx.hideLoading()
       }
+      this._hideUploadLoading = hideUploadLoading
       try {
         const pickRes = await wx.chooseMedia({
           count: remain,
@@ -111,7 +115,9 @@ Component({
         })
 
         const files = pickRes.tempFiles || []
-        if (!files.length || this._photoActive === false) return
+        // 打开系统相册/相机会触发 pageLifetimes.hide()，且真机上 chooseMedia 回调常早于 show() 到达；
+        // 仅在组件真正卸载（detached）时中止，避免把刚选好的照片静默丢掉。
+        if (!files.length || this._photoDetached) return
 
         this.setData({ uploading: true })
         wx.showLoading({ title: "上传中...", mask: true })
@@ -120,20 +126,29 @@ Component({
         const uploaded = []
         let failed = false
         for (const file of files) {
+          if (this._photoDetached) break
           try {
+            if (!file || !file.tempFilePath) throw new Error('missing tempFilePath')
             const cloudPath = `feeding-photos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
             const uploadRes = await wx.cloud.uploadFile({
               cloudPath,
               filePath: file.tempFilePath
             })
+            if (!uploadRes || !uploadRes.fileID) throw new Error('missing fileID')
             uploaded.push(uploadRes.fileID)
           } catch (err) {
+            console.error('photo upload failed', err)
             failed = true
           }
         }
 
         hideUploadLoading()
-        if (this._photoActive === false) return
+        if (this._photoDetached) {
+          if (uploaded.length && wx.cloud && wx.cloud.deleteFile) {
+            wx.cloud.deleteFile({ fileList: uploaded }).catch(err => console.error(err))
+          }
+          return
+        }
         if (uploaded.length) {
           const nextList = this.data.imageList.concat(uploaded).slice(0, this.properties.maxCount)
           this.setData({ imageList: nextList })
@@ -142,13 +157,17 @@ Component({
         if (failed) wx.showToast({ title: uploaded.length ? "部分照片上传失败，请重试" : "上传失败，请重试", icon: "none" })
       } catch (err) {
         hideUploadLoading()
-        if (this._photoActive === false) return
-        if (err && err.errMsg && err.errMsg.includes("cancel")) return
-        wx.showToast({ title: "上传失败，请重试", icon: "none" })
+        if (this._photoDetached) return
+        const errMsg = String((err && err.errMsg) || '')
+        if (errMsg.includes("cancel")) return
+        console.error('chooseMedia failed', err)
+        const isAuthErr = (err && (err.errno === 104 || err.errno === 112)) || /privacy|authorize|auth deny|scope/i.test(errMsg)
+        wx.showToast({ title: isAuthErr ? "请允许访问相册或相机" : "上传失败，请重试", icon: "none" })
       } finally {
         this._choosing = false
         hideUploadLoading()
-        if (this._photoActive !== false) this.setData({ uploading: false })
+        if (this._hideUploadLoading === hideUploadLoading) this._hideUploadLoading = null
+        if (!this._photoDetached) this.setData({ uploading: false })
       }
     },
 
