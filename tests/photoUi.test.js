@@ -202,6 +202,97 @@ test('two quick photo taps open a single picker and do not duplicate uploads', a
   assert.deepStrictEqual(component.data.imageList, [FILE, SECOND])
 })
 
+test('choosing a photo still uploads when the native picker hides the page before show fires', async () => {
+  const env = world()
+  const component = env.component()
+  await flush()
+  wx.chooseMedia = () => {
+    env.componentDefinition.pageLifetimes.hide.call(component)
+    return Promise.resolve({ tempFiles: [{ tempFilePath: 'wxfile://camera-photo' }] })
+  }
+  await component.chooseAndUpload()
+  assert.strictEqual(env.uploads.length, 1)
+  assert.deepStrictEqual(component.data.imageList, [FILE, SECOND])
+  assert.deepStrictEqual(env.changes[0], { name: 'change', detail: { images: [FILE, SECOND] } })
+  assert.strictEqual(component.data.uploading, false)
+})
+
+test('page hide during upload still preserves uploaded photo and clears uploading state', async () => {
+  const env = world()
+  const component = env.component()
+  await flush()
+  let finishUpload
+  wx.cloud.uploadFile = options => {
+    env.uploads.push(options)
+    return new Promise(resolve => { finishUpload = resolve })
+  }
+  const uploading = component.chooseAndUpload()
+  await flush()
+  env.componentDefinition.pageLifetimes.hide.call(component)
+  finishUpload({ fileID: SECOND })
+  await uploading
+  assert.deepStrictEqual(component.data.imageList, [FILE, SECOND])
+  assert.deepStrictEqual(env.changes[0], { name: 'change', detail: { images: [FILE, SECOND] } })
+  assert.strictEqual(component.data.uploading, false)
+})
+
+test('detaching the component during picker or upload stops work, hides loading once, and cleans up orphans', async () => {
+  const env = world()
+  const deleted = []
+  let hideLoadingCalls = 0
+  wx.hideLoading = () => { hideLoadingCalls += 1 }
+  wx.cloud.deleteFile = ({ fileList }) => { deleted.push(...fileList); return Promise.resolve() }
+
+  // 1) Detached while native picker is open: never starts uploading
+  const compA = env.component()
+  await flush()
+  let resolvePick
+  wx.chooseMedia = () => new Promise(resolve => { resolvePick = resolve })
+  const pickTask = compA.chooseAndUpload()
+  env.componentDefinition.lifetimes.detached.call(compA)
+  resolvePick({ tempFiles: [{ tempFilePath: 'wxfile://abandoned' }] })
+  await pickTask
+  assert.strictEqual(env.uploads.length, 0)
+  assert.strictEqual(hideLoadingCalls, 0)
+
+  // 2) Detached while first of two files is uploading: hides loading immediately, skips second, cleans first
+  const compB = env.component()
+  await flush()
+  wx.chooseMedia = () => Promise.resolve({ tempFiles: [{ tempFilePath: 'first' }, { tempFilePath: 'second' }] })
+  let resolveFirstUpload
+  wx.cloud.uploadFile = options => {
+    env.uploads.push(options)
+    return new Promise(resolve => { resolveFirstUpload = resolve })
+  }
+  const uploadTask = compB.chooseAndUpload()
+  await flush()
+  env.componentDefinition.lifetimes.detached.call(compB)
+  assert.strictEqual(hideLoadingCalls, 1, 'detached must immediately clear active loading overlay')
+  resolveFirstUpload({ fileID: SECOND })
+  await uploadTask
+  assert.strictEqual(env.uploads.length, 1, 'must not start uploading remaining files after detach')
+  assert.strictEqual(hideLoadingCalls, 1, 'finally must not double-call hideLoading')
+  assert.deepStrictEqual(deleted, [SECOND], 'orphan uploaded file after detach must be cleaned up')
+  assert.strictEqual(env.changes.length, 0)
+})
+
+test('privacy or permission denial from chooseMedia shows a clear guidance toast', async () => {
+  const env = world()
+  const toasts = []
+  wx.showToast = opts => toasts.push(opts.title)
+  wx.chooseMedia = () => Promise.reject({ errno: 104, errMsg: 'chooseMedia:fail privacy permission is not authorized' })
+  const component = env.component()
+  await flush()
+  const origErr = console.error
+  try {
+    console.error = () => {}
+    await component.chooseAndUpload()
+  } finally {
+    console.error = origErr
+  }
+  assert.deepStrictEqual(toasts, ['请允许访问相册或相机'])
+})
+
 test('the photo templates bind signed sources and controlled expiry recovery', () => {
   const home = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8')
   const component = fs.readFileSync(path.join(__dirname, '../components/photo-uploader/photo-uploader.wxml'), 'utf8')

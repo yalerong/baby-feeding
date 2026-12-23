@@ -271,7 +271,13 @@ test('photo-uploader hides loading before error toast and skips hideLoading on c
     triggerEvent() {}
   }
 
-  await comp.chooseAndUpload()
+  const origErr = console.error
+  try {
+    console.error = () => {}
+    await comp.chooseAndUpload()
+  } finally {
+    console.error = origErr
+  }
   const hideIdx = events.indexOf('hideLoading')
   const toastIdx = events.findIndex(e => e.startsWith('toast:'))
   assert.ok(hideIdx >= 0 && toastIdx > hideIdx, 'hideLoading must occur before showToast so error toast is not dismissed')
