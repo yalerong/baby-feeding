@@ -97,6 +97,10 @@ async function test(name, fn) {
     ])
     page.onMonthTap({ currentTarget: { dataset: { month: '2026-10' } } })
     assert.deepStrictEqual(page.data.displayDailyStats.map(day => day.waterMl), [25, 50])
+    assert.strictEqual(page.data.hasChartWater, true)
+    assert.strictEqual(page.data.chartMetric, 'all')
+    page.switchChartMetric({ currentTarget: { dataset: { metric: 'water' } } })
+    assert.strictEqual(page.data.chartMetric, 'water')
     assert.strictEqual(page.data.stats.totalCount, 5)
     assert.deepStrictEqual(page.data.avgStats, { days: 1, milk: 600, breast: 300, formula: 300 })
     page.data.chartHitAreas = [page.createHitArea(0, 0, 20, 20, page._dailyStats[1])]
@@ -107,6 +111,13 @@ async function test(name, fn) {
     assert.strictEqual(page.data.avgStats.days, 0)
     page.backToMonthList()
     assert.strictEqual(page.data.stats.totalWaterMl, 75)
+    assert.strictEqual(page.data.hasChartWater, false)
+    assert.strictEqual(page.data.chartMetric, 'all')
+    // 切到没有饮水记录的旧月份时不能切进仅饮水视图
+    page.onMonthTap({ currentTarget: { dataset: { month: '2026-09' } } })
+    assert.strictEqual(page.data.hasChartWater, false)
+    page.switchChartMetric({ currentTarget: { dataset: { metric: 'water' } } })
+    assert.strictEqual(page.data.chartMetric, 'all')
   })
 
   await test('all-time stats send monthly summaries rather than three full daily arrays', async () => {
