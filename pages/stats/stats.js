@@ -62,6 +62,8 @@ Page({
       solidGrams: 0
     },
     chartHasData: false,
+    hasChartWater: false,
+    chartMetric: 'all',
     displayDailyStats: [],
     viewMode: 'chart',
     selectedMonth: '',
@@ -105,6 +107,16 @@ Page({
     if (range === this.data.range && !this.data.loadError && this.statsContext().key === this._requestedStatsKey) return
     this.setData({ range })
     return this.loadStats()
+  },
+
+  switchChartMetric(e) {
+    const metric = e.currentTarget.dataset.metric
+    if (metric !== 'all' && metric !== 'water') return
+    if (metric === 'water' && !this.data.hasChartWater) return
+    if (metric === this.data.chartMetric) return
+    this.setData({ chartMetric: metric }, () => {
+      if (this._statsActive !== false && this.data.chartHasData) this.drawChart(this._dailyStats)
+    })
   },
 
   statsContext() {
@@ -166,6 +178,8 @@ Page({
   renderStats(rows, key) {
     const dailyStats = this.normalizeDailyStats(rows)
     const isAll = this.data.range === 'all'
+    const hasChartWater = !isAll && dailyStats.some(item => (item.waterMl || 0) > 0)
+    const chartMetric = hasChartWater && this.data.chartMetric === 'water' ? 'water' : 'all'
     this._allDailyStats = dailyStats
     this._dailyStats = isAll ? [] : dailyStats
     this._statsVisibleKey = key
@@ -177,6 +191,8 @@ Page({
       avgStats: this.calculateAverageStats(dailyStats),
       extraAvgStats: this.calculateExtraAverageStats(dailyStats),
       chartHasData: !isAll && dailyStats.length > 0,
+      hasChartWater,
+      chartMetric,
       displayDailyStats: isAll ? [] : dailyStats,
       monthList: isAll ? this.generateMonthList(dailyStats) : [],
       viewMode: isAll ? 'monthList' : 'chart',
@@ -297,6 +313,8 @@ Page({
     this._dailyStats = monthData
     this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     this.resetChartTouch()
+    const hasChartWater = monthData.some(item => (item.waterMl || 0) > 0)
+    const chartMetric = hasChartWater && this.data.chartMetric === 'water' ? 'water' : 'all'
     this.setData({
       selectedMonth: this.formatMonthLabel(month),
       viewMode: 'monthDetail',
@@ -304,6 +322,8 @@ Page({
       avgStats: this.calculateAverageStats(monthData),
       extraAvgStats: this.calculateExtraAverageStats(monthData),
       chartHasData: monthData.length > 0,
+      hasChartWater,
+      chartMetric,
       displayDailyStats: monthData,
       selectedChartItem: null,
       chartHitAreas: []
@@ -322,6 +342,8 @@ Page({
       avgStats: this.calculateAverageStats(dailyStats),
       extraAvgStats: this.calculateExtraAverageStats(dailyStats),
       chartHasData: false,
+      hasChartWater: false,
+      chartMetric: 'all',
       displayDailyStats: [],
       selectedChartItem: null,
       chartHitAreas: []
@@ -340,16 +362,25 @@ Page({
     const seq = this._statsSeq
     const viewMode = this.data.viewMode
     const selectedMonth = this.data.selectedMonth
+    const chartMetric = this.data.chartMetric || 'all'
+    const waterOnlyChart = chartMetric === 'water'
 
     withChartCanvas('#chartCanvas', this.data.pixelRatio, (ctx, width, height) => {
       if (this._statsActive === false || this._statsSeq !== seq || this._chartDrawSeq !== drawSeq ||
-          this.data.viewMode !== viewMode || this.data.selectedMonth !== selectedMonth) return
+          this.data.viewMode !== viewMode || this.data.selectedMonth !== selectedMonth ||
+          (this.data.chartMetric || 'all') !== chartMetric) return
       const padding = { top: 60, right: 15, bottom: 50, left: 45 }
       const chartW = width - padding.left - padding.right
       const chartH = height - padding.top - padding.bottom
 
-      const maxTotal = Math.max(...data.map(d => d.total), 1)
-      const yMax = Math.ceil(maxTotal * 1.1 / 50) * 50
+      const maxVal = Math.max(...data.map(d => {
+        const water = Number(d.waterMl) || 0
+        if (waterOnlyChart) return water
+        const milk = (Number(d.breast) || 0) + (Number(d.formula) || 0)
+        return milk + water
+      }), 1)
+      const yStep = waterOnlyChart && maxVal <= 100 ? 20 : 50
+      const yMax = Math.ceil(maxVal * 1.1 / yStep) * yStep
 
       const ySteps = 5
       ctx.textAlign = 'right'
@@ -377,36 +408,52 @@ Page({
       const barOffset = (slotWidth - barWidth) / 2
       const hitAreas = []
       let tooltipInfo = null
+      const flatTop = { tl: 0, tr: 0, bl: 0, br: 0 }
+      const roundTop = { tl: 3, tr: 3, bl: 0, br: 0 }
 
       data.forEach((d, i) => {
         const x = padding.left + i * slotWidth + barOffset
         const slotX = padding.left + i * slotWidth
-        const breastH = (d.breast / yMax) * chartH
-        const formulaH = (d.formula / yMax) * chartH
+        const breast = waterOnlyChart ? 0 : (Number(d.breast) || 0)
+        const formula = waterOnlyChart ? 0 : (Number(d.formula) || 0)
+        const water = Number(d.waterMl) || 0
+        const breastH = (breast / yMax) * chartH
+        const formulaH = (formula / yMax) * chartH
+        const waterH = (water / yMax) * chartH
         const isSelected = this.data.selectedChartItem && this.data.selectedChartItem.date === d.date
         hitAreas.push(this.createHitArea(slotX, padding.top, slotWidth, chartH + padding.bottom, d))
 
-        if (d.breast > 0) {
+        if (breast > 0) {
           ctx.fillStyle = isSelected ? '#FFC940' : '#96D5B0'
           const y = padding.top + chartH - breastH
-          const r = d.formula > 0 ? { tl: 0, tr: 0, bl: 0, br: 0 } : { tl: 3, tr: 3, bl: 0, br: 0 }
+          const r = (formula > 0 || water > 0) ? flatTop : roundTop
           this.roundRect(ctx, x, y, barWidth, breastH, r, true)
         }
 
-        if (d.formula > 0) {
+        if (formula > 0) {
           ctx.fillStyle = isSelected ? '#FFBA33' : '#7DBBE8'
           const y = padding.top + chartH - breastH - formulaH
-          this.roundRect(ctx, x, y, barWidth, formulaH, { tl: 3, tr: 3, bl: 0, br: 0 }, true)
+          const r = water > 0 ? flatTop : roundTop
+          this.roundRect(ctx, x, y, barWidth, formulaH, r, true)
         }
 
-        if (isSelected && d.total > 0) {
-          const barTopY = padding.top + chartH - breastH - formulaH
+        if (water > 0) {
+          ctx.fillStyle = isSelected ? '#FF9F1C' : '#26C6DA'
+          const y = padding.top + chartH - breastH - formulaH - waterH
+          this.roundRect(ctx, x, y, barWidth, waterH, roundTop, true)
+        }
+
+        const hasTooltipValue = waterOnlyChart ? water > 0 : (breast + formula + water > 0)
+        if (isSelected && hasTooltipValue) {
+          const barTopY = padding.top + chartH - breastH - formulaH - waterH
           tooltipInfo = {
             barCenterX: x + barWidth / 2,
             barTopY,
-            breast: d.breast || 0,
-            formula: d.formula || 0,
-            total: d.total || 0
+            breast,
+            formula,
+            total: breast + formula,
+            waterMl: water,
+            waterOnlyChart
           }
         }
 
@@ -425,20 +472,25 @@ Page({
       }
 
       const legendY = 8
+      const hasBreast = !waterOnlyChart && data.some(day => (Number(day.breast) || 0) > 0)
+      const hasWater = data.some(day => (Number(day.waterMl) || 0) > 0)
+      const hasFormula = !waterOnlyChart && (data.some(day => (Number(day.formula) || 0) > 0) || !hasWater)
+      const legendItems = []
+      if (hasBreast) legendItems.push({ label: '母乳', color: '#96D5B0' })
+      if (hasFormula) legendItems.push({ label: '奶粉', color: '#7DBBE8' })
+      if (hasWater || waterOnlyChart) legendItems.push({ label: '饮水', color: '#26C6DA' })
+
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       ctx.font = '11px sans-serif'
-      if (data.some(day => day.breast > 0)) {
-        ctx.fillStyle = '#96D5B0'
-        ctx.fillRect(width - 115, legendY, 12, 12)
+      const itemWidth = 56
+      legendItems.forEach((item, idx) => {
+        const lx = width - (legendItems.length - idx) * itemWidth
+        ctx.fillStyle = item.color
+        ctx.fillRect(lx, legendY, 12, 12)
         ctx.fillStyle = '#666'
-        ctx.fillText('母乳', width - 99, legendY + 6)
-      }
-
-      ctx.fillStyle = '#7DBBE8'
-      ctx.fillRect(width - 55, legendY, 12, 12)
-      ctx.fillStyle = '#666'
-      ctx.fillText('奶粉', width - 39, legendY + 6)
+        ctx.fillText(item.label, lx + 16, legendY + 6)
+      })
       this.setData({ chartHitAreas: hitAreas })
     })
   },
@@ -586,8 +638,22 @@ Page({
   },
 
   drawTooltip(ctx, info, canvasWidth) {
-    const W = 88
-    const H = info.breast > 0 ? 56 : 40
+    const lines = []
+    if (info.waterOnlyChart) {
+      if (info.waterMl > 0) lines.push(`饮水 ${info.waterMl}ml`)
+    } else {
+      if (info.breast > 0) lines.push(`母乳 ${info.breast}`)
+      if (info.formula > 0) lines.push(`奶粉 ${info.formula}`)
+      if (info.breast > 0 && info.formula > 0) lines.push(`奶量 ${info.total}ml`)
+      else if (info.total > 0 && !(info.waterMl > 0)) lines.push(`共 ${info.total}ml`)
+      if (info.waterMl > 0) lines.push(`饮水 ${info.waterMl}ml`)
+    }
+    if (!lines.length) return
+
+    const W = 94
+    const lineH = 16
+    const padY = 6
+    const H = lines.length * lineH + padY * 2
     const arrowH = 6
     const gap = 4
     let tx = info.barCenterX - W / 2
@@ -617,23 +683,28 @@ Page({
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
     ctx.font = '11px sans-serif'
-    if (info.breast > 0) ctx.fillText('母乳 ' + info.breast, tx + 8, ty + 6)
-    ctx.fillText('奶粉 ' + info.formula, tx + 8, ty + H - 34)
-    ctx.fillText('共 ' + info.total + 'ml', tx + 8, ty + H - 18)
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, tx + 8, ty + padY + idx * lineH)
+    })
   },
 
   roundRect(ctx, x, y, w, h, r, fill) {
-    if (typeof r === 'number') r = { tl: r, tr: r, br: r, bl: r }
+    const rad = typeof r === 'number' ? { tl: r, tr: r, br: r, bl: r } : r
+    const maxR = Math.max(0, Math.min(w / 2, h))
+    const tl = Math.min(rad.tl || 0, maxR)
+    const tr = Math.min(rad.tr || 0, maxR)
+    const br = Math.min(rad.br || 0, maxR, Math.max(0, h - tr))
+    const bl = Math.min(rad.bl || 0, maxR, Math.max(0, h - tl))
     ctx.beginPath()
-    ctx.moveTo(x + r.tl, y)
-    ctx.lineTo(x + w - r.tr, y)
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r.tr)
-    ctx.lineTo(x + w, y + h - r.br)
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h)
-    ctx.lineTo(x + r.bl, y + h)
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r.bl)
-    ctx.lineTo(x, y + r.tl)
-    ctx.quadraticCurveTo(x, y, x + r.tl, y)
+    ctx.moveTo(x + tl, y)
+    ctx.lineTo(x + w - tr, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + tr)
+    ctx.lineTo(x + w, y + h - br)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h)
+    ctx.lineTo(x + bl, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - bl)
+    ctx.lineTo(x, y + tl)
+    ctx.quadraticCurveTo(x, y, x + tl, y)
     ctx.closePath()
     if (fill) ctx.fill()
   }

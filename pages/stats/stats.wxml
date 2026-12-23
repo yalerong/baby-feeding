@@ -20,16 +20,24 @@
       <text class="chart-title">{{selectedMonth}} 每日明细</text>
       <text class="chart-back" bindtap="backToMonthList">← 返回月份列表</text>
     </view>
+    <view class="chart-metric-row" wx:if="{{chartHasData && hasChartWater}}">
+      <text class="chart-metric-hint">每日摄入 (ml)</text>
+      <view class="chart-metric-tabs">
+        <view class="chart-metric-tab {{chartMetric === 'all' ? 'active' : ''}}" data-metric="all" bindtap="switchChartMetric">奶+水</view>
+        <view class="chart-metric-tab {{chartMetric === 'water' ? 'active water-active' : ''}}" data-metric="water" bindtap="switchChartMetric">仅饮水</view>
+      </view>
+    </view>
     <canvas type="2d" id="chartCanvas" style="width: {{canvasWidth}}px; height: {{canvasHeight}}px;" bindtap="onChartTap" bindtouchstart="onChartTouch" catchtouchmove="onChartTouch"></canvas>
     <view class="chart-empty" wx:if="{{!chartHasData}}">
       <text class="empty-emoji">📊</text>
       还没有足够数据，多记几天就有图啦
     </view>
-    <view class="chart-selection {{selectedChartItem && selectedChartItem.type === 'breast' ? 'breast-selected' : 'formula-selected'}}" wx:if="{{selectedChartItem}}">
+    <view class="chart-selection {{chartMetric === 'water' || (selectedChartItem && selectedChartItem.type === 'water') ? 'water-selected' : (selectedChartItem && selectedChartItem.type === 'breast' ? 'breast-selected' : 'formula-selected')}}" wx:if="{{selectedChartItem}}">
       <view class="selection-main">
         <text class="selection-date">{{selectedChartItem.date}}</text>
         <view class="selection-actions">
-          <text class="selection-type" wx:if="{{selectedChartItem.value > 0}}">{{selectedChartItem.typeLabel}} {{selectedChartItem.value}}ml</text>
+          <text class="selection-type" wx:if="{{chartMetric === 'water'}}">饮水 {{selectedChartItem.waterMl}}ml</text>
+          <text class="selection-type" wx:elif="{{selectedChartItem.value > 0}}">{{selectedChartItem.typeLabel}} {{selectedChartItem.value}}ml</text>
           <text class="selection-clear" bindtap="clearChartSelection">查看全部</text>
         </view>
       </view>
@@ -39,8 +47,9 @@
         <text wx:if="{{selectedChartItem.breast > 0 && selectedChartItem.formula > 0}}">母乳 {{selectedChartItem.breast}}ml</text>
         <text wx:if="{{selectedChartItem.breast > 0 && selectedChartItem.formula > 0}}">奶粉 {{selectedChartItem.formula}}ml</text>
         <text wx:if="{{selectedChartItem.breast > 0 && selectedChartItem.formula > 0}}">奶量 {{selectedChartItem.total}}ml</text>
+        <text wx:elif="{{chartMetric === 'water' && selectedChartItem.total > 0}}">奶量 {{selectedChartItem.total}}ml</text>
         <text wx:if="{{selectedChartItem.breast > 0}}">母乳占比 {{selectedChartItem.ratio}}</text>
-        <text wx:if="{{selectedChartItem.waterMl > 0 && selectedChartItem.total > 0}}">饮水 {{selectedChartItem.waterMl}}ml</text>
+        <text class="water-text" wx:if="{{chartMetric !== 'water' && selectedChartItem.waterMl > 0 && selectedChartItem.total > 0}}">饮水 {{selectedChartItem.waterMl}}ml</text>
       </view>
     </view>
   </view>
@@ -60,7 +69,7 @@
           <text class="month-stool" wx:if="{{item.solid > 0}}">辅食 {{item.solid}} 次 · {{item.solidGrams}}g</text>
           <text class="month-milk">奶量 {{item.total}}ml</text>
           <text class="month-ratio" wx:if="{{item.breast > 0}}">母乳 {{item.ratio}}</text>
-          <text class="month-milk" wx:if="{{item.waterMl > 0}}">饮水 {{item.waterMl}}ml</text>
+          <text class="month-milk water-text" wx:if="{{item.waterMl > 0}}">💧 饮水 {{item.waterMl}}ml</text>
         </view>
         <view class="month-arrow">›</view>
       </view>
@@ -83,16 +92,16 @@
         <view class="summary-label">总奶量(ml)</view>
       </view>
       <view class="summary-item">
+        <view class="summary-num {{stats.totalWaterMl > 0 ? 'water-text' : ''}}">{{stats.totalWaterMl}}</view>
+        <view class="summary-label">总饮水(ml)</view>
+      </view>
+      <view class="summary-item">
         <view class="summary-num">{{stats.totalStool}}</view>
         <view class="summary-label">大便次数</view>
       </view>
     </view>
     <view class="summary-ratio" wx:if="{{stats.totalBreast > 0}}">
       母乳总量 {{stats.totalBreast}}ml，占比 <text class="ratio-num">{{stats.ratio}}</text>
-    </view>
-    <view class="summary-ratio">
-      饮水 <text class="ratio-num" wx:if="{{stats.totalWaterMl > 0}}">{{stats.totalWaterMl}}ml</text>
-      <text wx:else>暂无记录</text>
     </view>
     <view class="summary-ratio" wx:if="{{stats.totalSolid > 0}}">
       🍚 辅食 {{stats.totalSolid}} 次，共 <text class="ratio-num">{{stats.totalSolidGrams}}</text>g
@@ -116,7 +125,7 @@
       </view>
       <view class="avg-row avg-row-extra" wx:if="{{extraAvgStats.waterDays > 0 || extraAvgStats.solidDays > 0}}">
         <view class="avg-item" wx:if="{{extraAvgStats.waterDays > 0}}">
-          <text class="avg-num formula-text">{{extraAvgStats.waterMl}}</text>
+          <text class="avg-num water-text">{{extraAvgStats.waterMl}}</text>
           <text class="avg-label">饮水 ml/天（{{extraAvgStats.waterDays}}天）</text>
         </view>
         <view class="avg-item" wx:if="{{extraAvgStats.solidDays > 0}}">
@@ -142,7 +151,7 @@
           <text class="total-text" wx:if="{{item.breast > 0 && item.formula > 0}}">奶量 {{item.total}}ml</text>
         </view>
         <view class="day-ratio" wx:if="{{item.breast > 0}}">母乳占比 {{item.ratio}}</view>
-        <view class="formula-text" wx:if="{{item.waterMl > 0}}">饮水 {{item.waterMl}}ml</view>
+        <view class="water-text" wx:if="{{item.waterMl > 0}}">💧 饮水 {{item.waterMl}}ml</view>
         <view class="day-stool" wx:if="{{item.stoolCount > 0}}">大便 {{item.stoolCount}} 次</view>
         <view class="day-stool" wx:if="{{item.solidCount > 0}}">辅食 {{item.solidCount}} 次 · {{item.solidGrams}}g</view>
       </view>
