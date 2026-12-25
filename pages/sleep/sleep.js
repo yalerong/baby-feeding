@@ -391,6 +391,8 @@ Page({
     const familyCode = this.data.familyCode
     const targetDate = this.data.selectedDate || this.data.today || dateUtil.todayStr()
     const note = String(this.data.nightNote || '').trim()
+    const customInputBefore = this.data.customWakeInput
+    const customDirtyBefore = this.data.customWakeDirty
     const op = {}
     this._savingOp = op
     this.setData({ saving: true })
@@ -452,12 +454,13 @@ Page({
         .filter(r => !(sleepLog.isNightRatingRecord(r) && r.startDate === targetDate))
         .concat([savedDoc])
       const unchangedDraft = this.data.selectedDate === targetDate && String(this.data.nightNote || '').trim() === note
-      const resetWakeDraft = !noteOnly && this.data.selectedDate === targetDate
+      const unchangedWakeDraft = !noteOnly && this.data.selectedDate === targetDate &&
+        this.data.customWakeInput === customInputBefore && this.data.customWakeDirty === customDirtyBefore
       this.setData({
         saving: false,
         summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
         ...(unchangedDraft ? { nightNote: savedDoc.note, nightNoteDirty: false } : {}),
-        ...(resetWakeDraft ? { customWakeInput: finalWake !== null ? String(finalWake) : '', customWakeDirty: false } : {})
+        ...(unchangedWakeDraft ? { customWakeInput: finalWake !== null ? String(finalWake) : '', customWakeDirty: false } : {})
       })
       const toastTitle = noteOnly
         ? '已保存备注'

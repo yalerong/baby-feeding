@@ -71,6 +71,7 @@
             maxlength="2"
             placeholder="0-30"
             value="{{customWakeInput}}"
+            disabled="{{saving}}"
             bindinput="bindCustomWakeInput"
             bindconfirm="saveCustomWakeCount"
           />

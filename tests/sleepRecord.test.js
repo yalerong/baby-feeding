@@ -705,17 +705,48 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   assert.strictEqual(page.data.summary.nightRating.wakeCount, 7)
   assert.strictEqual(page.data.customWakeInput, '7')
 
-  page.cycleNightRating()
-  const manualCall = calls.shift()
-  assert.strictEqual(manualCall.data.data.wakeCount, 7)
-  assert.strictEqual(manualCall.data.data.rating, 'good')
-  assert.strictEqual(manualCall.data.data.ratingManual, true)
-  manualCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 7, rating: 'good', ratingManual: true, note: '补一句备注' } } })
+  // 保存进行中编辑自定义次数草稿，请求返回后不得覆盖新输入的次数草稿
+  page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
+  const draftRaceCall = calls.shift()
+  page.bindCustomWakeInput({ detail: { value: '10' } })
+  draftRaceCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '补一句备注' } } })
+  await flush()
+  assert.strictEqual(page.data.customWakeInput, '10', 'customWakeInput edited mid-save must survive completion')
+  assert.strictEqual(page.data.customWakeDirty, true)
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
+  assert.strictEqual(page.data.customWakeInput, '10')
+  page.saveCustomWakeCount()
+  const tenCall = calls.shift()
+  assert.strictEqual(tenCall.data.data.wakeCount, 10)
+  tenCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 10, rating: 'poor', note: '补一句备注' } } })
   await flush()
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 7, rating: 'good', ratingManual: true, note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 10, rating: 'poor', note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
+  assert.strictEqual(page.data.customWakeInput, '10')
+  assert.strictEqual(page.data.customWakeDirty, false)
+
+  page.cycleNightRating()
+  const manualCall = calls.shift()
+  assert.strictEqual(manualCall.data.data.wakeCount, 10)
+  assert.strictEqual(manualCall.data.data.rating, 'good')
+  assert.strictEqual(manualCall.data.data.ratingManual, true)
+  manualCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 10, rating: 'good', ratingManual: true, note: '补一句备注' } } })
+  await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 10, rating: 'good', ratingManual: true, note: '补一句备注', ongoing: false }]
     }
   })
   await flush()

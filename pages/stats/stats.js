@@ -135,10 +135,10 @@ Page(mergePageModules(sleepStatsMethods, {
         this._statsLoading = false
       }
       this.setData({ statsSection: 'sleep' })
-      return this.loadSleepStats(initialSleepMonth || undefined)
+      return this.loadSleepStats(initialSleepMonth || undefined, '', true)
     }
     if (this.data.statsSection === 'sleep') {
-      return this.loadSleepStats()
+      return this.loadSleepStats(undefined, '', true)
     }
     return this.loadStats()
   },
@@ -168,7 +168,7 @@ Page(mergePageModules(sleepStatsMethods, {
         this._statsLoading = false
       }
       this.setData({ statsSection: 'sleep' })
-      return this.loadSleepStats()
+      return this.loadSleepStats(undefined, '', true)
     }
     this._sleepStatsSeq = (this._sleepStatsSeq || 0) + 1
     const context = this.statsContext()
@@ -178,7 +178,7 @@ Page(mergePageModules(sleepStatsMethods, {
         this.drawChart(this._dailyStats)
       }
     })
-    if (!hasLoadedFeeding) return this.loadStats()
+    return this.loadStats()
   },
 
   switchRange(e) {

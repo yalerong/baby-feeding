@@ -157,10 +157,9 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       })
     },
 
-    loadSleepFeedingContext(familyCode, today) {
+    loadSleepFeedingContext(familyCode, today, revalidate = false) {
       if (!familyCode) return
       const feedKey = `${familyCode}:${today}`
-      if (this._sleepFeedKey === feedKey && this._sleepFeedByDate) return
       const applyRows = rows => {
         if (!Array.isArray(rows)) return
         const map = new Map()
@@ -181,6 +180,8 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       const cached = pageSnapshot.read('stats', allKey)
       if (Array.isArray(cached) && cached.length > 0) {
         applyRows(cached)
+        if (!revalidate) return
+      } else if (!revalidate && this._sleepFeedKey === feedKey && this._sleepFeedByDate && Array.isArray(cached)) {
         return
       }
       pageSnapshot.fetch('stats', allKey, () => wx.cloud.callFunction({
@@ -201,7 +202,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       })
     },
 
-    loadSleepStats(monthOverride, preferredDate = '') {
+    loadSleepStats(monthOverride, preferredDate = '', revalidateFeeding = false) {
       if (this._statsActive === false) return Promise.resolve()
       const context = this.sleepStatsContext(monthOverride)
       const seq = (this._sleepStatsSeq || 0) + 1
@@ -224,7 +225,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         return Promise.resolve()
       }
 
-      this.loadSleepFeedingContext(context.familyCode, context.today)
+      this.loadSleepFeedingContext(context.familyCode, context.today, revalidateFeeding)
 
       const cached = pageSnapshot.read('sleep', context.key)
       if (Array.isArray(cached)) {
@@ -266,7 +267,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
     },
 
     retrySleepStats() {
-      return this.loadSleepStats(this.data.sleepMonth)
+      return this.loadSleepStats(this.data.sleepMonth, '', true)
     },
 
     prevSleepMonth() {

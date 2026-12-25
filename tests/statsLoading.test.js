@@ -578,10 +578,45 @@ async function test(name, fn) {
     page.goSleepForDate({ currentTarget: { dataset: { date: '2026-10-24' } } })
     assert.strictEqual(navigated[0], '/pages/sleep/sleep?date=2026-10-24')
 
-    // 切回喂养统计时重绘 canvas 图表
+    // 离开修改喂养记录后回到睡眠统计，必须重新校验前日喂养上下文；切回喂养统计时重绘并重新拉取喂养数据
+    page.onHide()
+    world.snapshots.clear()
+    page.onShow()
+    await flush()
+    const revalFeedCall = world.calls.slice().reverse().find(c => c.options.name === 'getStats' && c.options.data.range === 'all')
+    const revalSleepCall = world.calls.slice().reverse().find(c => c.options.name === 'sleepRecord' && c.options.data.action === 'list')
+    assert.ok(revalFeedCall && revalFeedCall !== feedCall, 'returning to sleep stats after feeding mutation must revalidate feeding context')
+    revalSleepCall.resolve({
+      result: {
+        success: true,
+        data: [
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false }
+        ]
+      }
+    })
+    revalFeedCall.resolve({
+      result: {
+        success: true,
+        dailyStats: [{ date: '2026-10-24', total: 810, breast: 0, formula: 810, waterMl: 90, stoolCount: 2 }]
+      }
+    })
+    await flush()
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-25' } } })
+    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('奶量 810ml'), 'selected day must show refreshed prev-day feeding')
+
+    // 切回喂养统计时先重绘 canvas，同时后台刷新喂养统计
+    const callsBeforeReturn = world.calls.length
     page.switchStatsSection({ currentTarget: { dataset: { section: 'feeding' } } })
     assert.strictEqual(page.data.statsSection, 'feeding')
     assert.strictEqual(page.draws.length, drawsBeforeSleep + 1, 'returning to feeding tab must redraw canvas after remount')
+    await flush()
+    assert.strictEqual(world.calls.length, callsBeforeReturn + 1, 'returning to feeding tab must refresh feeding stats')
+    assert.strictEqual(world.calls[world.calls.length - 1].options.name, 'getStats')
+    assert.strictEqual(world.calls[world.calls.length - 1].options.data.range, '7')
+    world.calls[world.calls.length - 1].resolve({ result: { success: true, dailyStats: [daily('2026-10-24', 810)] } })
+    await flush()
+    assert.strictEqual(page.data.stats.totalMilk, 810)
   })
 
   process.exitCode = failures ? 1 : 0
