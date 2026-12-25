@@ -29,7 +29,10 @@ Page({
     saving: false,
     ongoingSleep: null,
     timerNote: '',
-    nightRatingOptions: sleepLog.NIGHT_RATING_OPTIONS,
+    nightWakeQuickOptions: sleepLog.NIGHT_WAKE_QUICK_OPTIONS,
+    nightNoteTags: sleepLog.NIGHT_NOTE_TAGS,
+    customWakeInput: '',
+    customWakeDirty: false,
     nightNote: '',
     nightNoteDirty: false,
     summary: emptySummary(),
@@ -47,6 +50,17 @@ Page({
     previewDurationError: ''
   },
 
+  onLoad(options) {
+    const rawDate = options && typeof options.date === 'string' ? options.date.trim() : ''
+    const today = dateUtil.todayStr()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      const parsed = new Date(`${rawDate}T00:00:00Z`)
+      if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === rawDate && rawDate <= today) {
+        this._initialDate = rawDate
+      }
+    }
+  },
+
   onShow() {
     this._active = true
     this._generation = (this._generation || 0) + 1
@@ -54,7 +68,11 @@ Page({
     const today = dateUtil.todayStr()
     const familyChanged = Boolean(this.data.familyCode && this.data.familyCode !== familyCode)
     const wasViewingToday = !this.data.selectedDate || this.data.selectedDate === this.data.today
-    const selectedDate = familyChanged ? today : (wasViewingToday ? today : this.data.selectedDate)
+    const initialDate = this._initialDate || ''
+    this._initialDate = ''
+    const selectedDate = initialDate
+      ? initialDate
+      : (familyChanged ? today : (wasViewingToday ? today : this.data.selectedDate))
     const dateChanged = Boolean(this.data.selectedDate && this.data.selectedDate !== selectedDate)
 
     if (familyChanged) {
@@ -69,11 +87,13 @@ Page({
         editingOngoing: false,
         finishOngoing: false,
         timerNote: '',
+        customWakeInput: '',
+        customWakeDirty: false,
         nightNote: '',
         nightNoteDirty: false
       })
     } else if (dateChanged) {
-      this.setData({ nightNote: '', nightNoteDirty: false })
+      this.setData({ customWakeInput: '', customWakeDirty: false, nightNote: '', nightNoteDirty: false })
     }
 
     this.setData({
@@ -148,9 +168,19 @@ Page({
 
   syncNightNote(summary, force = false) {
     const savedNote = (summary && summary.nightRating && summary.nightRating.note) || ''
+    const savedWake = summary && summary.nightRating && summary.nightRating.wakeCount !== null && summary.nightRating.wakeCount !== undefined
+      ? summary.nightRating.wakeCount
+      : null
+    const patch = {}
     if (force || !this.data.nightNoteDirty) {
-      this.setData({ nightNote: savedNote, nightNoteDirty: false })
+      patch.nightNote = savedNote
+      patch.nightNoteDirty = false
     }
+    if (force || !this.data.customWakeDirty) {
+      patch.customWakeInput = savedWake !== null ? String(savedWake) : ''
+      patch.customWakeDirty = false
+    }
+    if (Object.keys(patch).length > 0) this.setData(patch)
   },
 
   showSnapshot(familyCode, date) {
@@ -211,7 +241,14 @@ Page({
   switchDate(nextDate) {
     if (!nextDate || nextDate === this.data.selectedDate) return
     if (this.data.today && nextDate > this.data.today) return
-    this.setData({ selectedDate: nextDate, nightReady: false, nightNote: '', nightNoteDirty: false })
+    this.setData({
+      selectedDate: nextDate,
+      nightReady: false,
+      customWakeInput: '',
+      customWakeDirty: false,
+      nightNote: '',
+      nightNoteDirty: false
+    })
     this.showSnapshot(this.data.familyCode, nextDate)
     this.fetchRecords(nextDate, this.data.familyCode)
   },
@@ -238,6 +275,17 @@ Page({
     this.setData({ timerNote: e.detail.value })
   },
 
+  goSleepCalendar() {
+    if (typeof getApp === 'function') {
+      const app = getApp()
+      if (app && app.globalData) {
+        app.globalData.statsInitialSection = 'sleep'
+        if (this.data.selectedDate) app.globalData.statsInitialSleepMonth = this.data.selectedDate.slice(0, 7)
+      }
+    }
+    wx.switchTab({ url: '/pages/stats/stats' })
+  },
+
   bindNightNoteInput(e) {
     const value = e.detail.value
     const savedNote = (this.data.summary.nightRating && this.data.summary.nightRating.note) || ''
@@ -247,41 +295,122 @@ Page({
     })
   },
 
-  selectNightRating(e) {
-    const rating = e.currentTarget.dataset.rating
-    if (!sleepLog.getNightRatingMeta(rating)) return
-    return this.saveNightRating(rating)
+  toggleNightNoteTag(e) {
+    if (!this.data.nightReady || this.data.saving) return
+    const tag = e.currentTarget.dataset.tag
+    if (!tag) return
+    const nextNote = sleepLog.toggleNoteTag(this.data.nightNote, tag)
+    const savedNote = (this.data.summary.nightRating && this.data.summary.nightRating.note) || ''
+    this.setData({
+      nightNote: nextNote,
+      nightNoteDirty: String(nextNote || '').trim() !== String(savedNote || '').trim()
+    })
+  },
+
+  cycleNightRating() {
+    if (this._savingOp || !this.data.nightReady) return
+    const current = this.data.summary.nightRating
+    if (!current || !current.rating) return
+    const nextRating = sleepLog.nextNightRating(current.rating)
+    return this.saveNightWakeCount(current.wakeCount, false, nextRating)
+  },
+
+  selectNightWakeCount(e) {
+    const wakeCount = sleepLog.normalizeWakeCount(e.currentTarget.dataset.count)
+    if (wakeCount === null) return
+    return this.saveNightWakeCount(wakeCount)
+  },
+
+  bindCustomWakeInput(e) {
+    const value = String(e.detail.value || '').replace(/[^\d]/g, '').slice(0, 2)
+    this.setData({ customWakeInput: value, customWakeDirty: true })
+  },
+
+  stepCustomWakeCount(e) {
+    if (!this.data.nightReady || this.data.saving) return
+    const delta = Number(e.currentTarget.dataset.delta) || 0
+    if (!delta) return
+    const parsed = sleepLog.normalizeWakeCount(this.data.customWakeInput)
+    const savedWake = this.data.summary.nightRating && this.data.summary.nightRating.wakeCount !== null && this.data.summary.nightRating.wakeCount !== undefined
+      ? this.data.summary.nightRating.wakeCount
+      : null
+    const base = parsed !== null ? parsed : (savedWake !== null ? savedWake : (delta > 0 ? 5 : 0))
+    const next = Math.max(0, Math.min(sleepLog.MAX_NIGHT_WAKE_COUNT, base + delta))
+    this.setData({ customWakeInput: String(next), customWakeDirty: true })
+  },
+
+  saveCustomWakeCount() {
+    const wakeCount = sleepLog.normalizeWakeCount(this.data.customWakeInput)
+    if (wakeCount === null) {
+      wx.showToast({ title: `请输入 0–${sleepLog.MAX_NIGHT_WAKE_COUNT} 的整数`, icon: 'none' })
+      return
+    }
+    return this.saveNightWakeCount(wakeCount)
   },
 
   saveNightNote() {
     const current = this.data.summary.nightRating
     if (!current || !current.rating) {
-      wx.showToast({ title: '请先选择 优 / 良 / 差', icon: 'none' })
+      wx.showToast({ title: '请先选择昨晚夜醒次数', icon: 'none' })
       return
     }
-    if (this.data.nightNoteDirty) return this.saveNightRating(current.rating, true)
+    if (this.data.nightNoteDirty) return this.saveNightWakeCount(current.wakeCount, true)
   },
 
-  saveNightRating(rating, noteOnly = false) {
+  saveNightWakeCount(wakeCount, noteOnly = false, overrideRating = '') {
     if (this._savingOp || !this.data.nightReady) return
-    const meta = sleepLog.getNightRatingMeta(rating)
+    const current = this.data.summary.nightRating
+    let normalizedWake = null
+    let targetRating = ''
+    let ratingManual = false
+    if (noteOnly) {
+      if (!current || !current.rating) return
+      targetRating = current.rating
+      normalizedWake = sleepLog.normalizeWakeCount(current.wakeCount)
+      ratingManual = Boolean(current.ratingManual)
+    } else {
+      normalizedWake = sleepLog.normalizeWakeCount(wakeCount)
+      if (normalizedWake !== null) {
+        const autoRating = sleepLog.ratingFromWakeCount(normalizedWake)
+        if (overrideRating && sleepLog.getNightRatingMeta(overrideRating) && overrideRating !== autoRating) {
+          targetRating = overrideRating
+          ratingManual = true
+        } else {
+          targetRating = autoRating
+          ratingManual = false
+        }
+      } else if (overrideRating && sleepLog.getNightRatingMeta(overrideRating)) {
+        targetRating = overrideRating
+        ratingManual = false
+      } else {
+        return
+      }
+    }
+    const meta = sleepLog.getNightRatingMeta(targetRating)
     if (!meta) return
     const familyCode = this.data.familyCode
     const targetDate = this.data.selectedDate || this.data.today || dateUtil.todayStr()
     const note = String(this.data.nightNote || '').trim()
+    const customInputBefore = this.data.customWakeInput
+    const customDirtyBefore = this.data.customWakeDirty
     const op = {}
     this._savingOp = op
     this.setData({ saving: true })
+    const payload = noteOnly
+      ? { date: targetDate, rating: targetRating, note, noteOnly: true }
+      : {
+          date: targetDate,
+          rating: targetRating,
+          ...(normalizedWake !== null ? { wakeCount: normalizedWake } : {}),
+          ...(ratingManual ? { ratingManual: true } : {}),
+          ...(this.data.nightNoteDirty ? { note } : {})
+        }
     return wx.cloud.callFunction({
       name: 'sleepRecord',
       data: {
-        action: this.data.summary.nightRating ? 'setNightRating' : 'createNightRating',
+        action: current ? 'setNightRating' : 'createNightRating',
         familyCode,
-        data: {
-          date: targetDate, rating,
-          ...(this.data.nightNoteDirty ? { note } : {}),
-          ...(noteOnly ? { noteOnly: true } : {})
-        }
+        data: payload
       }
     }).then(res => {
       if (this._savingOp === op) this._savingOp = null
@@ -289,7 +418,7 @@ Page({
         pageSnapshot.invalidate('sleep')
         if (!this.canRenderMutation(familyCode)) return
         this.setData({ saving: false })
-        wx.showToast({ title: '已有评级，请核对', icon: 'none' })
+        wx.showToast({ title: '已有夜间记录，请核对', icon: 'none' })
         return this.fetchRecords(this.data.selectedDate, familyCode)
       }
       if (!res.result || !res.result.success) {
@@ -297,6 +426,15 @@ Page({
       }
       pageSnapshot.invalidate('sleep')
       if (!this.canRenderMutation(familyCode)) return
+      const returned = res.result.data || null
+      const finalWake = returned && returned.wakeCount !== undefined
+        ? sleepLog.normalizeWakeCount(returned.wakeCount)
+        : normalizedWake
+      const finalRating = (returned && sleepLog.getEffectiveNightRating(returned)) || targetRating
+      const finalAuto = finalWake !== null ? sleepLog.ratingFromWakeCount(finalWake) : ''
+      const finalManual = returned && returned.ratingManual !== undefined
+        ? Boolean(returned.ratingManual && finalAuto && finalRating !== finalAuto)
+        : ratingManual
       const savedDoc = {
         _id: res.result._id || `night_${targetDate}`,
         familyCode,
@@ -307,19 +445,29 @@ Page({
         endTime: '',
         durationMinutes: 0,
         ongoing: false,
-        rating: (res.result.data && res.result.data.rating) || rating,
-        note: res.result.data ? res.result.data.note || '' : note
+        rating: finalRating,
+        ratingManual: finalManual,
+        wakeCount: finalWake,
+        note: returned ? returned.note || '' : note
       }
       this._rawRecords = (this._rawRecords || [])
         .filter(r => !(sleepLog.isNightRatingRecord(r) && r.startDate === targetDate))
         .concat([savedDoc])
       const unchangedDraft = this.data.selectedDate === targetDate && String(this.data.nightNote || '').trim() === note
+      const unchangedWakeDraft = !noteOnly && this.data.selectedDate === targetDate &&
+        this.data.customWakeInput === customInputBefore && this.data.customWakeDirty === customDirtyBefore
       this.setData({
         saving: false,
         summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
-        ...(unchangedDraft ? { nightNote: savedDoc.note, nightNoteDirty: false } : {})
+        ...(unchangedDraft ? { nightNote: savedDoc.note, nightNoteDirty: false } : {}),
+        ...(unchangedWakeDraft ? { customWakeInput: finalWake !== null ? String(finalWake) : '', customWakeDirty: false } : {})
       })
-      wx.showToast({ title: noteOnly ? '已保存备注' : `夜间睡眠：${meta.label}`, icon: 'success' })
+      const toastTitle = noteOnly
+        ? '已保存备注'
+        : (finalWake !== null
+          ? `夜醒 ${finalWake} 次 · ${meta.label}${finalManual ? '(手动)' : ''}`
+          : `已调整为 ${meta.label}`)
+      wx.showToast({ title: toastTitle, icon: 'success' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {
       if (this._savingOp === op) this._savingOp = null
@@ -357,9 +505,9 @@ Page({
       this.setData({
         saving: false,
         summary: sleepLog.summarizeSleepForDate(this._rawRecords, this.data.selectedDate),
-        ...(this.data.selectedDate === targetDate ? { nightNote: '', nightNoteDirty: false } : {})
+        ...(this.data.selectedDate === targetDate ? { customWakeInput: '', customWakeDirty: false, nightNote: '', nightNoteDirty: false } : {})
       })
-      wx.showToast({ title: '已清除昨晚评级', icon: 'none' })
+      wx.showToast({ title: '已清除昨晚记录', icon: 'none' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {
       if (this._savingOp === op) this._savingOp = null

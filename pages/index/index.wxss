@@ -223,35 +223,182 @@
   border-top: 1rpx solid #E1D4F0;
 }
 
-.review-sleep-head,
-.review-ratings {
+.review-sleep-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
 }
 
+.review-sleep-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+
+.review-grade-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.review-grade-badge .grade-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+}
+
+.review-grade-badge.grade-good {
+  background: #E4F6EA;
+  color: #267346;
+}
+
+.review-grade-badge.grade-good .grade-dot {
+  background: #38B764;
+}
+
+.review-grade-badge.grade-fair {
+  background: #FFF4D6;
+  color: #A86B0D;
+}
+
+.review-grade-badge.grade-fair .grade-dot {
+  background: #F5B427;
+}
+
+.review-grade-badge.grade-poor {
+  background: #FDE7E5;
+  color: #C23B2B;
+}
+
+.review-grade-badge.grade-poor .grade-dot {
+  background: #EE5D52;
+}
+
+.review-sleep-rule {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: #826E9F;
+}
+
 .review-sleep-link {
   color: #69508D;
   font-size: 24rpx;
+  flex-shrink: 0;
 }
 
-.review-rating,
-.review-rating[disabled] {
+.review-wakes {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+
+.review-wake,
+.review-wake[disabled] {
   flex: 1;
-  margin: 12rpx 0 0;
+  min-width: 0;
+  margin: 0;
   padding: 0;
-  line-height: 72rpx;
+  height: 68rpx;
+  line-height: 68rpx;
   border-radius: 14rpx;
   background: #fff;
-  color: #60467D;
-  font-size: 28rpx;
+  color: #55486A;
+  font-size: 26rpx;
+  font-weight: 500;
+  border: 2rpx solid #E5DBEF;
 }
 
-.review-rating.selected {
-  background: #69508D;
+.review-wake::after {
+  border: none;
+}
+
+.review-wake.wake-good.selected {
+  background: #38B764;
+  border-color: #38B764;
   color: #fff;
   font-weight: 600;
+}
+
+.review-wake.wake-fair.selected {
+  background: #F5B427;
+  border-color: #F5B427;
+  color: #fff;
+  font-weight: 600;
+}
+
+.review-wake.wake-poor.selected {
+  background: #EE5D52;
+  border-color: #EE5D52;
+  color: #fff;
+  font-weight: 600;
+}
+
+.review-wake-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12rpx;
+  padding: 10rpx 16rpx;
+  border-radius: 12rpx;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.review-stepper-label {
+  font-size: 24rpx;
+  color: #69508D;
+}
+
+.review-stepper-controls {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.review-step-btn {
+  margin: 0;
+  padding: 0;
+  width: 52rpx;
+  height: 52rpx;
+  line-height: 50rpx;
+  border-radius: 50%;
+  background: #EFE7F8;
+  color: #69508D;
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.review-step-btn::after {
+  border: none;
+}
+
+.review-step-val {
+  min-width: 72rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #C23B2B;
+}
+
+.review-note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+
+.review-note-tag {
+  font-size: 22rpx;
+  color: #69508D;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1rpx solid #DDD0EE;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
 }
 
 .review-sleep-note {

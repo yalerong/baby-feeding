@@ -128,25 +128,45 @@
     <view wx:else class="daily-review-ok">未发现 1 小时内的疑似重复记录。</view>
     <view class="review-sleep">
       <view class="review-sleep-head">
-        <text class="daily-review-title">昨晚睡眠质量</text>
+        <view class="review-sleep-title-row">
+          <text class="daily-review-title">昨晚夜醒次数</text>
+          <text wx:if="{{dailyReview.rating}}" class="review-grade-badge grade-{{dailyReview.rating}}" bindtap="cycleReviewRating">
+            <text class="grade-dot"></text>{{dailyReview.ratingLabel}}{{dailyReview.ratingManual ? '(手动)' : ''}}{{dailyReview.wakeCount !== null && dailyReview.wakeCount !== undefined ? ' · ' + dailyReview.wakeCount + '次' : ''}}{{!dailyReview.saved ? ' ↻' : ''}}
+          </text>
+        </view>
         <text wx:if="{{dailyReview.loading}}" class="daily-review-desc">读取中…</text>
         <text wx:elif="{{dailyReview.loadFailed}}" class="review-sleep-link" bindtap="loadReviewSleep">读取失败，点此重试</text>
         <text wx:elif="{{dailyReview.saved && !dailyReview.saving}}" class="review-sleep-link" bindtap="goSleep">已记录 · 去修改 ›</text>
       </view>
       <block wx:if="{{!dailyReview.loading && !dailyReview.loadFailed}}">
-        <view class="review-ratings">
-          <button wx:for="{{nightRatingOptions}}" wx:key="value"
-            class="review-rating {{dailyReview.rating === item.value ? 'selected' : ''}}"
-            data-rating="{{item.value}}" bindtap="selectReviewRating"
-            disabled="{{dailyReview.saving || dailyReview.saved}}"
-            aria-label="{{item.label}}，{{item.desc}}">
-            {{item.emoji}} {{item.label}}{{dailyReview.rating === item.value ? ' ✓' : ''}}
-          </button>
-        </view>
-        <view wx:if="{{dailyReview.saved && dailyReview.note}}" class="daily-review-desc">{{dailyReview.note}}</view>
-        <input wx:elif="{{dailyReview.rating && !dailyReview.saved}}" class="review-sleep-note" maxlength="200"
-          value="{{dailyReview.note}}" disabled="{{dailyReview.saving}}" bindinput="bindReviewNote"
-          placeholder="备注（选填，如夜醒 2 次，抱起就睡）" />
+        <block wx:if="{{dailyReview.saved}}">
+          <view wx:if="{{dailyReview.note}}" class="daily-review-desc">备注：{{dailyReview.note}}</view>
+        </block>
+        <block wx:else>
+          <view class="review-sleep-rule">0–1 次优(绿) · 2–3 次良(黄) · 4 次及以上差(红)，点徽章可微调</view>
+          <view class="review-wakes">
+            <button wx:for="{{nightWakeQuickOptions}}" wx:key="count"
+              class="review-wake wake-{{item.rating}} {{(item.count === 5 ? dailyReview.wakeCount >= 5 : dailyReview.wakeCount === item.count) ? 'selected' : ''}}"
+              data-count="{{item.count}}" bindtap="selectReviewWakeCount"
+              disabled="{{dailyReview.saving}}">
+              {{item.shortLabel}}
+            </button>
+          </view>
+          <view wx:if="{{dailyReview.wakeCount !== null && dailyReview.wakeCount >= 5}}" class="review-wake-stepper">
+            <text class="review-stepper-label">更多夜醒次数</text>
+            <view class="review-stepper-controls">
+              <button class="review-step-btn" data-delta="-1" bindtap="stepReviewWakeCount" disabled="{{dailyReview.saving || dailyReview.wakeCount <= 0}}">−</button>
+              <text class="review-step-val">{{dailyReview.wakeCount}} 次</text>
+              <button class="review-step-btn" data-delta="1" bindtap="stepReviewWakeCount" disabled="{{dailyReview.saving || dailyReview.wakeCount >= 30}}">+</button>
+            </view>
+          </view>
+          <view wx:if="{{dailyReview.rating}}" class="review-note-tags">
+            <text wx:for="{{nightNoteTags}}" wx:key="*this" class="review-note-tag" data-tag="{{item}}" bindtap="toggleReviewNoteTag">+ {{item}}</text>
+          </view>
+          <input wx:if="{{dailyReview.rating}}" class="review-sleep-note" maxlength="200"
+            value="{{dailyReview.note}}" disabled="{{dailyReview.saving}}" bindinput="bindReviewNote"
+            placeholder="备注（选填，点上方标签或直接输入）" />
+        </block>
       </block>
     </view>
     <view class="daily-review-actions">

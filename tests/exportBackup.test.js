@@ -46,7 +46,7 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     ]))
     fs.writeFileSync(path.join(inDir, 'sleep_records.json'), JSON.stringify([
       { _id: 's1', familyCode: 'FAM-A', startDate: '2026-12-15', startTime: '13:00', endDate: '2026-12-15', endTime: '14:30', durationMinutes: 90, ongoing: false },
-      { _id: 's2', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-15', rating: 'good', note: '一觉到天亮', ongoing: false }
+      { _id: 's2', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-15', wakeCount: 1, rating: 'good', note: '一觉到天亮', ongoing: false }
     ]))
 
     const res = backup.exportBackup(inDir, outDir, { familyCode: 'FAM-A', exportedAt: '2026-12-15T10:00:00.000Z' })
@@ -69,7 +69,7 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     assert.ok(growthCsv.includes('45.4'))
 
     const sleepCsv = fs.readFileSync(path.join(outDir, 'sleep_records.csv'), 'utf8')
-    assert.ok(sleepCsv.includes('夜间评级') && sleepCsv.includes(',优,'))
+    assert.ok(sleepCsv.includes('夜间评级,夜醒次数') && sleepCsv.includes(',优,1,'))
 
     const dailyCareCsv = fs.readFileSync(path.join(outDir, 'daily_care_records.csv'), 'utf8')
     assert.ok(dailyCareCsv.startsWith('\uFEFF') && dailyCareCsv.includes('乳果糖,5ml,兑温水') && !dailyCareCsv.includes('FAM-B'))

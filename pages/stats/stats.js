@@ -1,6 +1,23 @@
 const { withChartCanvas } = require('../../utils/chartCanvas.js')
 const dateUtil = require('../../utils/date.js')
 const pageSnapshot = require('../../utils/pageSnapshot.js')
+const sleepLog = require('../../utils/sleepLog.js')
+const { emptySleepSummary, emptySleepTrend, createSleepStatsMethods } = require('./sleepStats.js')
+
+function mergePageModules(...modules) {
+  const merged = {}
+  modules.forEach(mod => {
+    Object.keys(mod).forEach(key => {
+      if (Object.prototype.hasOwnProperty.call(merged, key)) {
+        throw new Error(`Duplicate stats page property: ${key}`)
+      }
+      merged[key] = mod[key]
+    })
+  })
+  return merged
+}
+
+const sleepStatsMethods = createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog })
 
 function validDailyStats(rows) {
   return Array.isArray(rows) && rows.every(row => row && typeof row.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.date))
@@ -34,11 +51,26 @@ function statsErrorText(err) {
   return '暂时无法加载统计'
 }
 
-Page({
+Page(mergePageModules(sleepStatsMethods, {
   data: {
+    statsSection: 'feeding',
     range: '7',
     loadError: '',
     showStats: false,
+    sleepMonth: '',
+    sleepMonthLabel: '',
+    sleepCurrentMonth: '',
+    sleepToday: '',
+    sleepLoading: false,
+    sleepLoadError: '',
+    sleepShowDetail: false,
+    sleepWeekdays: sleepLog.WEEKDAY_LABELS,
+    sleepCalendarCells: [],
+    sleepSummary: emptySleepSummary(),
+    sleepNightItems: [],
+    sleepTrend: emptySleepTrend(),
+    selectedSleepDate: '',
+    selectedSleepDay: null,
     stats: {
       totalCount: 0,
       totalMilk: 0,
@@ -86,12 +118,35 @@ Page({
 
   onShow() {
     this._statsActive = true
+    let initialSection = ''
+    let initialSleepMonth = ''
+    if (typeof getApp === 'function') {
+      const app = getApp()
+      if (app && app.globalData && app.globalData.statsInitialSection) {
+        initialSection = app.globalData.statsInitialSection
+        initialSleepMonth = app.globalData.statsInitialSleepMonth || ''
+        app.globalData.statsInitialSection = ''
+        app.globalData.statsInitialSleepMonth = ''
+      }
+    }
+    if (initialSection === 'sleep') {
+      if (this._statsLoading) {
+        wx.hideLoading()
+        this._statsLoading = false
+      }
+      this.setData({ statsSection: 'sleep' })
+      return this.loadSleepStats(initialSleepMonth || undefined, '', true)
+    }
+    if (this.data.statsSection === 'sleep') {
+      return this.loadSleepStats(undefined, '', true)
+    }
     return this.loadStats()
   },
 
   onHide() {
     this._statsActive = false
     this._statsSeq = (this._statsSeq || 0) + 1
+    this._sleepStatsSeq = (this._sleepStatsSeq || 0) + 1
     this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
     this.resetChartTouch()
     if (this._statsLoading) wx.hideLoading()
@@ -100,6 +155,30 @@ Page({
 
   onUnload() {
     this.onHide()
+  },
+
+  switchStatsSection(e) {
+    const section = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.section
+    if ((section !== 'feeding' && section !== 'sleep') || section === this.data.statsSection) return
+    if (section === 'sleep') {
+      this._statsSeq = (this._statsSeq || 0) + 1
+      this._chartDrawSeq = (this._chartDrawSeq || 0) + 1
+      if (this._statsLoading) {
+        wx.hideLoading()
+        this._statsLoading = false
+      }
+      this.setData({ statsSection: 'sleep' })
+      return this.loadSleepStats(undefined, '', true)
+    }
+    this._sleepStatsSeq = (this._sleepStatsSeq || 0) + 1
+    const context = this.statsContext()
+    const hasLoadedFeeding = Boolean(context.key && this._statsVisibleKey === context.key && !this.data.loadError)
+    this.setData({ statsSection: 'feeding' }, () => {
+      if (hasLoadedFeeding && this.data.viewMode !== 'monthList' && this.data.chartHasData && this._statsActive !== false) {
+        this.drawChart(this._dailyStats)
+      }
+    })
+    return this.loadStats()
   },
 
   switchRange(e) {
@@ -708,4 +787,4 @@ Page({
     ctx.closePath()
     if (fill) ctx.fill()
   }
-})
+}))

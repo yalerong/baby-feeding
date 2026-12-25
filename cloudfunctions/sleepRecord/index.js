@@ -8,8 +8,28 @@ const COLLECTION = 'sleep_records'
 const PAGE_SIZE = 200
 const MAX_RECORDS = 1000
 const MAX_SLEEP_MINUTES = 24 * 60
+const MAX_NIGHT_WAKE_COUNT = 30
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const NIGHT_RATINGS = ['good', 'fair', 'poor']
+
+function parseWakeCount(value) {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 && value <= MAX_NIGHT_WAKE_COUNT ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const num = Number(trimmed)
+    return Number.isSafeInteger(num) && num >= 0 && num <= MAX_NIGHT_WAKE_COUNT ? num : null
+  }
+  return null
+}
+
+function ratingFromWakeCount(wakeCount) {
+  if (wakeCount <= 1) return 'good'
+  if (wakeCount <= 3) return 'fair'
+  return 'poor'
+}
 
 function ongoingDocId(familyCode) {
   return `sleep_ongoing_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`
@@ -409,9 +429,37 @@ exports.main = async event => {
       if (!data || !isValidDate(data.date)) {
         return { success: false, error: '请选择有效日期' }
       }
-      if (!NIGHT_RATINGS.includes(data.rating)) {
-        return { success: false, error: '请选择有效的夜间睡眠评级（优/良/差）' }
+      const isNoteOnly = action === 'setNightRating' && Boolean(data.noteOnly)
+      const hasWakeInput = data.wakeCount !== undefined && data.wakeCount !== null && data.wakeCount !== ''
+      let wakeCount = null
+      let rating = ''
+      let ratingManual = false
+
+      if (hasWakeInput) {
+        wakeCount = parseWakeCount(data.wakeCount)
+        if (wakeCount === null) {
+          return { success: false, error: `夜醒次数需为 0–${MAX_NIGHT_WAKE_COUNT} 的整数` }
+        }
+        const autoRating = ratingFromWakeCount(wakeCount)
+        if (data.ratingManual === true && NIGHT_RATINGS.includes(data.rating) && data.rating !== autoRating) {
+          rating = data.rating
+          ratingManual = true
+        } else {
+          rating = autoRating
+          ratingManual = false
+        }
+      } else if (isNoteOnly) {
+        if (typeof data.note !== 'string') return { success: false, error: '请提供备注内容' }
+        if (data.rating !== undefined && !NIGHT_RATINGS.includes(data.rating)) {
+          return { success: false, error: '请选择有效的夜间睡眠评级（优/良/差）' }
+        }
+      } else {
+        if (!NIGHT_RATINGS.includes(data.rating)) {
+          return { success: false, error: '请填写有效的夜醒次数（0–30）或睡眠评级' }
+        }
+        rating = data.rating
       }
+
       const docId = nightRatingDocId(cleanFamily, data.date)
       const record = {
         familyCode: cleanFamily,
@@ -422,7 +470,9 @@ exports.main = async event => {
         endTime: '',
         durationMinutes: 0,
         ongoing: false,
-        rating: data.rating,
+        rating,
+        ratingManual,
+        wakeCount,
         note: normalizeNote(data.note),
         updateBy: OPENID || '',
         updateTime: db.serverDate()
@@ -436,15 +486,16 @@ exports.main = async event => {
           if (!existing.record) throw err
           return { success: false, error: '昨晚睡眠已记录', existing: existing.record }
         }
-      } else if (data.noteOnly || data.note === undefined) {
-        // 只写本次修改的字段，另一位家人改过的备注或评级仍以数据库为准。
-        if (data.noteOnly && typeof data.note !== 'string') return { success: false, error: '请提供备注内容' }
+      } else if (isNoteOnly || data.note === undefined) {
+        // 只写本次修改的字段，另一位家人改过的备注或夜醒次数仍以数据库为准。
         const { record: current } = await getOwnedRecord(docId, cleanFamily)
         if (!current) {
-          if (data.noteOnly) return { success: false, error: '评级已清除，请刷新后重试' }
+          if (isNoteOnly) return { success: false, error: '评级已清除，请刷新后重试' }
           await addWithCollectionInit({ ...record, _id: docId })
         } else {
-          const patch = data.noteOnly ? { note: record.note } : { rating: record.rating }
+          const patch = isNoteOnly
+            ? { note: record.note }
+            : { rating: record.rating, ratingManual: record.ratingManual, wakeCount: record.wakeCount }
           await db.collection(COLLECTION).doc(docId).update({
             data: { ...patch, updateBy: record.updateBy, updateTime: record.updateTime }
           })

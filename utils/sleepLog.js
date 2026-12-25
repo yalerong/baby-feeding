@@ -1,19 +1,86 @@
 const dateUtil = require('./date.js')
 
 const MAX_SLEEP_MINUTES = 24 * 60
+const MAX_NIGHT_WAKE_COUNT = 30
 
 const NIGHT_RATING_OPTIONS = [
-  { value: 'good', label: '优', emoji: '🌟', desc: '一觉到天亮 / 很踏实' },
-  { value: 'fair', label: '良', emoji: '🙂', desc: '夜醒 1-2 次 / 易安抚' },
-  { value: 'poor', label: '差', emoji: '😣', desc: '夜醒频繁 / 难哄睡' }
+  { value: 'good', label: '优', emoji: '🟢', color: '#38B764', desc: '夜醒 0–1 次' },
+  { value: 'fair', label: '良', emoji: '🟡', color: '#F5B427', desc: '夜醒 2–3 次' },
+  { value: 'poor', label: '差', emoji: '🔴', color: '#EE5D52', desc: '夜醒 4 次及以上' }
 ]
+
+const NIGHT_WAKE_QUICK_OPTIONS = [
+  { count: 0, label: '0次', rating: 'good' },
+  { count: 1, label: '1次', rating: 'good' },
+  { count: 2, label: '2次', rating: 'fair' },
+  { count: 3, label: '3次', rating: 'fair' },
+  { count: 4, label: '4次', rating: 'poor' },
+  { count: 5, label: '5次', rating: 'poor' }
+]
+
+const NIGHT_NOTE_TAGS = ['自主接觉', '喝夜奶', '抱睡', '哭闹', '早醒']
+
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 function isNightRatingRecord(record) {
   return Boolean(record && record.recordType === 'night_rating')
 }
 
+function normalizeWakeCount(value) {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 && value <= MAX_NIGHT_WAKE_COUNT ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const num = Number(trimmed)
+    return Number.isSafeInteger(num) && num >= 0 && num <= MAX_NIGHT_WAKE_COUNT ? num : null
+  }
+  return null
+}
+
+function ratingFromWakeCount(wakeCount) {
+  const count = normalizeWakeCount(wakeCount)
+  if (count === null) return ''
+  if (count <= 1) return 'good'
+  if (count <= 3) return 'fair'
+  return 'poor'
+}
+
 function getNightRatingMeta(rating) {
   return NIGHT_RATING_OPTIONS.find(opt => opt.value === rating) || null
+}
+
+function nextNightRating(rating) {
+  const order = ['good', 'fair', 'poor']
+  const idx = order.indexOf(rating)
+  return order[(idx + 1) % order.length]
+}
+
+function getEffectiveNightRating(record) {
+  if (!record) return ''
+  if (record.ratingManual && getNightRatingMeta(record.rating)) return record.rating
+  const wakeCount = normalizeWakeCount(record.wakeCount)
+  if (wakeCount !== null) return ratingFromWakeCount(wakeCount)
+  return getNightRatingMeta(record.rating) ? record.rating : ''
+}
+
+function toggleNoteTag(note, tag) {
+  const cleanTag = String(tag || '').trim()
+  if (!cleanTag) return String(note || '')
+  const parts = String(note || '')
+    .split(/[、,，\s]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+  const idx = parts.indexOf(cleanTag)
+  if (idx >= 0) parts.splice(idx, 1)
+  else parts.push(cleanTag)
+  return parts.join('、')
+}
+
+function formatWakeCountText(wakeCount) {
+  const count = normalizeWakeCount(wakeCount)
+  return count !== null ? `夜醒 ${count} 次` : ''
 }
 
 function calcDurationMinutes(startDate, startTime, endDate, endTime) {
@@ -64,12 +131,21 @@ function getNightRatingForDate(records, date) {
   if (!date) return null
   const match = (records || []).find(r => isNightRatingRecord(r) && r.startDate === date)
   if (!match) return null
-  const meta = getNightRatingMeta(match.rating)
+  const rating = getEffectiveNightRating(match)
+  const meta = getNightRatingMeta(rating)
   if (!meta) return null
+  const wakeCount = normalizeWakeCount(match.wakeCount)
+  const autoRating = wakeCount !== null ? ratingFromWakeCount(wakeCount) : ''
+  const ratingManual = Boolean(match.ratingManual && autoRating && rating !== autoRating)
   return {
     ...match,
+    rating,
+    ratingManual,
+    wakeCount,
+    wakeCountText: formatWakeCountText(wakeCount),
     ratingLabel: meta.label,
     ratingEmoji: meta.emoji,
+    ratingColor: meta.color,
     ratingDesc: meta.desc
   }
 }
@@ -130,7 +206,11 @@ function summarizeSleepForDate(records, date) {
     totalMinutes,
     totalText: formatDuration(totalMinutes),
     nightRating,
-    nightDisplayText: nightRating ? `${nightRating.ratingEmoji} ${nightRating.ratingLabel}` : '未评',
+    nightDisplayText: !nightRating
+      ? '未评'
+      : (nightRating.wakeCount !== null
+        ? `${nightRating.ratingEmoji} ${nightRating.ratingLabel} · ${nightRating.wakeCount}次`
+        : `${nightRating.ratingEmoji} ${nightRating.ratingLabel}`),
     items: dayRecords
   }
 }
@@ -140,14 +220,24 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
   const startDate = dateUtil.addDays(today, -(safeDays - 1))
   const scoped = (records || []).filter(r => r && !r.ongoing && r.startDate && r.startDate >= startDate && r.startDate <= today)
 
-  const ratings = { good: 0, fair: 0, poor: 0, total: 0, poorNotes: [] }
+  const ratings = { good: 0, fair: 0, poor: 0, total: 0, wakeCountNights: 0, avgWakeCount: null, poorNotes: [] }
+  let wakeCountTotal = 0
+  const seenNightDates = new Set()
   const napByDay = new Map()
   scoped.forEach(r => {
     if (isNightRatingRecord(r)) {
-      if (r.rating === 'good' || r.rating === 'fair' || r.rating === 'poor') {
-        ratings[r.rating] += 1
+      if (seenNightDates.has(r.startDate)) return
+      const rating = getEffectiveNightRating(r)
+      if (rating === 'good' || rating === 'fair' || rating === 'poor') {
+        seenNightDates.add(r.startDate)
+        ratings[rating] += 1
         ratings.total += 1
-        if (r.rating === 'poor' && r.note) {
+        const wakeCount = normalizeWakeCount(r.wakeCount)
+        if (wakeCount !== null) {
+          ratings.wakeCountNights += 1
+          wakeCountTotal += wakeCount
+        }
+        if (rating === 'poor' && r.note) {
           ratings.poorNotes.push(`${r.startDate.slice(5)}：${r.note}`)
         }
       }
@@ -163,6 +253,9 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
       napByDay.set(r.startDate, prev)
     }
   })
+  if (ratings.wakeCountNights > 0) {
+    ratings.avgWakeCount = Number((wakeCountTotal / ratings.wakeCountNights).toFixed(1))
+  }
 
   const napDays = napByDay.size
   let napCountTotal = 0
@@ -185,10 +278,269 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
   }
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function formatUtcDate(d) {
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
+}
+
+function parseMonthStr(monthStr, fallbackToday = dateUtil.todayStr()) {
+  const match = String(monthStr || '').match(/^(\d{4})-(\d{2})$/)
+  if (match) {
+    const year = Number(match[1])
+    const month = Number(match[2])
+    if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12) {
+      return `${year}-${pad2(month)}`
+    }
+  }
+  const todayMatch = String(fallbackToday || '').match(/^(\d{4})-(\d{2})/)
+  if (todayMatch) return `${todayMatch[1]}-${todayMatch[2]}`
+  return dateUtil.todayStr().slice(0, 7)
+}
+
+function getMonthBounds(monthStr, fallbackToday = dateUtil.todayStr()) {
+  const month = parseMonthStr(monthStr, fallbackToday)
+  const [year, monthNum] = month.split('-').map(Number)
+  const nextYear = monthNum === 12 ? year + 1 : year
+  const nextMonthNum = monthNum === 12 ? 1 : monthNum + 1
+  return {
+    month,
+    year,
+    monthNum,
+    label: `${year}年${pad2(monthNum)}月`,
+    startDate: `${month}-01`,
+    endDateExclusive: `${nextYear}-${pad2(nextMonthNum)}-01`
+  }
+}
+
+function shiftMonth(monthStr, delta, fallbackToday = dateUtil.todayStr()) {
+  const { year, monthNum } = getMonthBounds(monthStr, fallbackToday)
+  const shifted = new Date(Date.UTC(year, monthNum - 1 + (parseInt(delta, 10) || 0), 1))
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}`
+}
+
+function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr()) {
+  const bounds = getMonthBounds(monthStr, todayStr)
+  const { month, year, monthNum, label, startDate, endDateExclusive } = bounds
+  const nightByDate = new Map()
+  const napByDate = new Map()
+
+  ;(records || []).forEach(r => {
+    if (!r || r.ongoing || !r.startDate) return
+    if (r.startDate < startDate || r.startDate >= endDateExclusive) return
+    if (isNightRatingRecord(r)) {
+      if (nightByDate.has(r.startDate)) return
+      const rating = getEffectiveNightRating(r)
+      const meta = getNightRatingMeta(rating)
+      if (!meta) return
+      const wakeCount = normalizeWakeCount(r.wakeCount)
+      const autoRating = wakeCount !== null ? ratingFromWakeCount(wakeCount) : ''
+      const ratingManual = Boolean(r.ratingManual && autoRating && rating !== autoRating)
+      nightByDate.set(r.startDate, {
+        date: r.startDate,
+        rating,
+        ratingManual,
+        ratingLabel: meta.label,
+        ratingEmoji: meta.emoji,
+        ratingColor: meta.color,
+        wakeCount,
+        wakeCountText: formatWakeCountText(wakeCount),
+        wakeShortText: wakeCount !== null ? `${wakeCount}次` : meta.label,
+        note: r.note || ''
+      })
+      return
+    }
+    if (classifySleep(r.startTime) === 'daytime') {
+      const mins = typeof r.durationMinutes === 'number' && Number.isFinite(r.durationMinutes)
+        ? r.durationMinutes
+        : (calcDurationMinutes(r.startDate, r.startTime, r.endDate, r.endTime) || 0)
+      const prev = napByDate.get(r.startDate) || { count: 0, minutes: 0 }
+      prev.count += 1
+      prev.minutes += Math.max(0, mins)
+      napByDate.set(r.startDate, prev)
+    }
+  })
+
+  const firstWeekday = new Date(Date.UTC(year, monthNum - 1, 1)).getUTCDay()
+  const daysInCurMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate()
+  const totalCells = Math.ceil((firstWeekday + daysInCurMonth) / 7) * 7
+  const cells = []
+
+  for (let i = 0; i < totalCells; i += 1) {
+    const d = new Date(Date.UTC(year, monthNum - 1, 1 - firstWeekday + i))
+    const date = formatUtcDate(d)
+    const inMonth = d.getUTCFullYear() === year && (d.getUTCMonth() + 1) === monthNum
+    const night = inMonth ? (nightByDate.get(date) || null) : null
+    const nap = inMonth ? (napByDate.get(date) || null) : null
+    cells.push({
+      date,
+      day: d.getUTCDate(),
+      inMonth,
+      isToday: Boolean(todayStr && date === todayStr),
+      isFuture: Boolean(todayStr && date > todayStr),
+      rating: night ? night.rating : '',
+      ratingManual: night ? night.ratingManual : false,
+      ratingLabel: night ? night.ratingLabel : '',
+      wakeCount: night ? night.wakeCount : null,
+      wakeCountText: night ? night.wakeCountText : '',
+      wakeShortText: night ? night.wakeShortText : '',
+      note: night ? night.note : '',
+      napCount: nap ? nap.count : 0,
+      napMinutes: nap ? nap.minutes : 0,
+      napText: nap && nap.minutes > 0 ? formatDuration(nap.minutes) : ''
+    })
+  }
+
+  let goodCount = 0
+  let fairCount = 0
+  let poorCount = 0
+  let wakeCountNights = 0
+  let wakeCountTotal = 0
+  const nightItems = []
+
+  nightByDate.forEach(night => {
+    if (night.rating === 'good') goodCount += 1
+    else if (night.rating === 'fair') fairCount += 1
+    else if (night.rating === 'poor') poorCount += 1
+    if (night.wakeCount !== null) {
+      wakeCountNights += 1
+      wakeCountTotal += night.wakeCount
+    }
+    const nap = napByDate.get(night.date)
+    nightItems.push({
+      ...night,
+      shortDate: night.date.slice(5),
+      napCount: nap ? nap.count : 0,
+      napText: nap && nap.minutes > 0 ? formatDuration(nap.minutes) : ''
+    })
+  })
+  nightItems.sort((a, b) => b.date.localeCompare(a.date))
+
+  const recordedNights = goodCount + fairCount + poorCount
+  const napDays = napByDate.size
+  let napCountTotal = 0
+  let napMinutesTotal = 0
+  napByDate.forEach(nap => {
+    napCountTotal += nap.count
+    napMinutesTotal += nap.minutes
+  })
+  const avgNapMinutes = napDays > 0 ? Math.round(napMinutesTotal / napDays) : 0
+
+  return {
+    month,
+    monthLabel: label,
+    startDate,
+    endDateExclusive,
+    cells,
+    nightItems,
+    summary: {
+      recordedNights,
+      goodCount,
+      fairCount,
+      poorCount,
+      goodPct: recordedNights > 0 ? Math.round((goodCount / recordedNights) * 100) : 0,
+      fairPct: recordedNights > 0 ? Math.round((fairCount / recordedNights) * 100) : 0,
+      poorPct: recordedNights > 0 ? Math.round((poorCount / recordedNights) * 100) : 0,
+      wakeCountNights,
+      avgWakeCount: wakeCountNights > 0 ? Number((wakeCountTotal / wakeCountNights).toFixed(1)) : null,
+      napDays,
+      napCountTotal,
+      avgNapMinutes,
+      avgNapText: napDays > 0 ? formatDuration(avgNapMinutes) : ''
+    }
+  }
+}
+
+function summarizeSleepTrend(records, todayStr = dateUtil.todayStr()) {
+  const recentEnd = todayStr
+  const recentStart = dateUtil.addDays(todayStr, -6)
+  const prevEnd = dateUtil.addDays(todayStr, -7)
+  const prevStart = dateUtil.addDays(todayStr, -13)
+
+  const summarizeWindow = (start, end) => {
+    const seen = new Set()
+    const out = { total: 0, good: 0, fair: 0, poor: 0, wakeNights: 0, wakeTotal: 0, avgWake: null }
+    ;(records || []).forEach(r => {
+      if (!isNightRatingRecord(r) || r.ongoing || !r.startDate) return
+      if (r.startDate < start || r.startDate > end || seen.has(r.startDate)) return
+      const rating = getEffectiveNightRating(r)
+      if (rating !== 'good' && rating !== 'fair' && rating !== 'poor') return
+      seen.add(r.startDate)
+      out.total += 1
+      out[rating] += 1
+      const wake = normalizeWakeCount(r.wakeCount)
+      if (wake !== null) {
+        out.wakeNights += 1
+        out.wakeTotal += wake
+      }
+    })
+    if (out.wakeNights > 0) {
+      out.avgWake = Number((out.wakeTotal / out.wakeNights).toFixed(1))
+    }
+    return out
+  }
+
+  const recent7 = summarizeWindow(recentStart, recentEnd)
+  const prev7 = summarizeWindow(prevStart, prevEnd)
+  if (recent7.total === 0) {
+    return { visible: false, recent7, prev7, deltaWake: null, tone: 'neutral', title: '', subtitle: '' }
+  }
+
+  let deltaWake = null
+  let tone = 'neutral'
+  let title = ''
+  let subtitle = `近 7 晚：优 ${recent7.good} · 良 ${recent7.fair} · 差 ${recent7.poor}`
+
+  if (recent7.avgWake !== null && prev7.avgWake !== null) {
+    deltaWake = Number((recent7.avgWake - prev7.avgWake).toFixed(1))
+    if (deltaWake < 0) {
+      tone = 'better'
+      title = `近 7 晚均醒 ${recent7.avgWake} 次（较前 7 晚 ${deltaWake} 次，有改善）`
+    } else if (deltaWake > 0) {
+      tone = 'worse'
+      title = `近 7 晚均醒 ${recent7.avgWake} 次（较前 7 晚 +${deltaWake} 次）`
+    } else {
+      title = `近 7 晚均醒 ${recent7.avgWake} 次（与前 7 晚持平）`
+    }
+  } else if (recent7.avgWake !== null) {
+    tone = recent7.avgWake <= 1.5 ? 'better' : (recent7.avgWake >= 3.5 ? 'worse' : 'neutral')
+    title = `近 7 晚均醒 ${recent7.avgWake} 次`
+  } else {
+    tone = recent7.good >= recent7.poor && recent7.good > 0 ? 'better' : (recent7.poor >= 3 ? 'worse' : 'neutral')
+    title = `近 7 晚已记 ${recent7.total} 晚`
+  }
+
+  return {
+    visible: true,
+    recentStart,
+    recentEnd,
+    prevStart,
+    prevEnd,
+    recent7,
+    prev7,
+    deltaWake,
+    tone,
+    title,
+    subtitle
+  }
+}
+
 module.exports = {
   MAX_SLEEP_MINUTES,
+  MAX_NIGHT_WAKE_COUNT,
   NIGHT_RATING_OPTIONS,
+  NIGHT_WAKE_QUICK_OPTIONS,
+  NIGHT_NOTE_TAGS,
+  WEEKDAY_LABELS,
   isNightRatingRecord,
+  normalizeWakeCount,
+  ratingFromWakeCount,
+  nextNightRating,
+  toggleNoteTag,
+  getEffectiveNightRating,
+  formatWakeCountText,
   getNightRatingMeta,
   getNightRatingForDate,
   calcDurationMinutes,
@@ -197,5 +549,10 @@ module.exports = {
   getOngoingSleep,
   decorateRecord,
   summarizeSleepForDate,
-  summarizeRecentSleep
+  summarizeRecentSleep,
+  summarizeSleepTrend,
+  parseMonthStr,
+  getMonthBounds,
+  shiftMonth,
+  buildSleepCalendarMonth
 }
