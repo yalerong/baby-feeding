@@ -172,7 +172,34 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(ratedDay.items.length, 3, 'night rating must not appear as a timed item')
   assert.strictEqual(ratedDay.nightRating.rating, 'good')
   assert.strictEqual(ratedDay.nightRating.ratingLabel, '优')
-  assert.strictEqual(ratedDay.nightDisplayText, '🌟 优')
+  assert.strictEqual(ratedDay.nightDisplayText, '🟢 优')
+
+  // 夜醒次数自动映射规则：0-1 优、2-3 良、4+ 差，并支持手动微调与快捷标签
+  assert.strictEqual(sleepLog.ratingFromWakeCount(0), 'good')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(1), 'good')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(2), 'fair')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(3), 'fair')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(4), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(8), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(-1), '')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(1.5), '')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(31), '')
+  assert.strictEqual(sleepLog.toggleNoteTag('', '抱睡'), '抱睡')
+  assert.strictEqual(sleepLog.toggleNoteTag('抱睡', '喝夜奶'), '抱睡、喝夜奶')
+  assert.strictEqual(sleepLog.toggleNoteTag('抱睡、喝夜奶', '抱睡'), '喝夜奶')
+
+  const wakeDay = sleepLog.summarizeSleepForDate([
+    { _id: 'w1', recordType: 'night_rating', startDate: '2026-12-16', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false }
+  ], '2026-12-16')
+  assert.strictEqual(wakeDay.nightRating.wakeCount, 1)
+  assert.strictEqual(wakeDay.nightDisplayText, '🟢 优 · 1次')
+
+  const manualOverrideDay = sleepLog.getNightRatingForDate([
+    { _id: 'w2', recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 1, rating: 'poor', ratingManual: true, note: '4点开始抱睡', ongoing: false }
+  ], '2026-12-17')
+  assert.strictEqual(manualOverrideDay.rating, 'poor')
+  assert.strictEqual(manualOverrideDay.ratingManual, true)
+  assert.strictEqual(manualOverrideDay.wakeCount, 1)
 
   const recent = sleepLog.summarizeRecentSleep(withRating, { days: 7, today: '2026-12-15' })
   assert.strictEqual(recent.ratings.total, 2)
@@ -182,6 +209,53 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(recent.napDays, 1)
   assert.strictEqual(recent.avgNapCount, 2)
   assert.strictEqual(recent.avgNapMinutes, 165)
+
+  // 月历构建：2027-01 含前后补齐共 42 格（2026-12-27 ~ 2027-02-06），红黄绿点点与月度汇总正确
+  const janCal = sleepLog.buildSleepCalendarMonth([
+    { _id: 'c1', recordType: 'night_rating', startDate: '2027-01-01', wakeCount: 0, rating: 'good', note: '整觉', ongoing: false },
+    { _id: 'c2', recordType: 'night_rating', startDate: '2027-01-08', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false },
+    { _id: 'c3', recordType: 'night_rating', startDate: '2027-01-10', rating: 'poor', note: '旧评级', ongoing: false },
+    { _id: 'c4', recordType: 'night_rating', startDate: '2026-12-31', wakeCount: 5, rating: 'poor', ongoing: false },
+    { _id: 'nap1', startDate: '2027-01-08', startTime: '13:00', endDate: '2027-01-08', endTime: '14:30', durationMinutes: 90, ongoing: false }
+  ], '2027-01', '2027-01-15')
+  assert.strictEqual(janCal.monthLabel, '2027年01月')
+  assert.strictEqual(janCal.cells.length, 42)
+  assert.strictEqual(janCal.cells[0].date, '2026-12-27')
+  assert.strictEqual(janCal.cells[0].inMonth, false)
+  assert.strictEqual(janCal.cells[41].date, '2027-02-06')
+  assert.strictEqual(janCal.cells[41].inMonth, false)
+  const day1 = janCal.cells.find(c => c.date === '2027-01-01')
+  const day8 = janCal.cells.find(c => c.date === '2027-01-08')
+  const day10 = janCal.cells.find(c => c.date === '2027-01-10')
+  const day20 = janCal.cells.find(c => c.date === '2027-01-20')
+  assert.strictEqual(day1.rating, 'good')
+  assert.strictEqual(day1.wakeShortText, '0次')
+  assert.strictEqual(day8.rating, 'fair')
+  assert.strictEqual(day8.napMinutes, 90)
+  assert.strictEqual(day10.rating, 'poor')
+  assert.strictEqual(day10.wakeShortText, '差')
+  assert.strictEqual(day20.isFuture, true)
+  assert.strictEqual(janCal.summary.recordedNights, 3)
+  assert.strictEqual(janCal.summary.goodCount, 1)
+  assert.strictEqual(janCal.summary.fairCount, 1)
+  assert.strictEqual(janCal.summary.poorCount, 1)
+  assert.strictEqual(janCal.summary.avgWakeCount, 1.5)
+  assert.strictEqual(janCal.summary.napDays, 1)
+  assert.strictEqual(janCal.nightItems.map(i => i.date).join(','), '2027-01-10,2027-01-08,2027-01-01')
+
+  // 近 7 晚 vs 前 7 晚趋势对比
+  const trend = sleepLog.summarizeSleepTrend([
+    { recordType: 'night_rating', startDate: '2026-12-25', wakeCount: 1, rating: 'good', ongoing: false },
+    { recordType: 'night_rating', startDate: '2026-12-24', wakeCount: 2, rating: 'fair', ongoing: false },
+    { recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 4, rating: 'poor', ongoing: false },
+    { recordType: 'night_rating', startDate: '2026-12-16', wakeCount: 3, rating: 'fair', ongoing: false }
+  ], '2026-12-25')
+  assert.strictEqual(trend.visible, true)
+  assert.strictEqual(trend.recent7.avgWake, 1.5)
+  assert.strictEqual(trend.prev7.avgWake, 3.5)
+  assert.strictEqual(trend.deltaWake, -2)
+  assert.strictEqual(trend.tone, 'better')
+  assert.ok(trend.title.includes('有改善'))
 })
 
 test('sleepRecord cloud function supports start/stop, overnight ongoing list, validation, and ownership', async () => {
@@ -391,6 +465,32 @@ test('a rating-only change keeps a fresh note and explicitly clearing a note kee
   assert.strictEqual(docs[0].rating, 'good')
   assert.strictEqual(docs[0].note, '')
   assert.strictEqual(docs.length, 1)
+
+  // 夜醒次数自动映射与手动覆写、非法次数拦截及 noteOnly 保留 wakeCount
+  assert.strictEqual((await save({ wakeCount: -1 })).success, false)
+  assert.strictEqual((await save({ wakeCount: 1.5 })).success, false)
+  assert.strictEqual((await save({ wakeCount: 31 })).success, false)
+  const autoGood = await save({ wakeCount: 1, note: '喝了一次奶' })
+  assert.strictEqual(autoGood.success, true)
+  assert.strictEqual(autoGood.data.wakeCount, 1)
+  assert.strictEqual(autoGood.data.rating, 'good')
+  assert.strictEqual(autoGood.data.ratingManual, false)
+
+  const autoFair = await save({ wakeCount: 3 })
+  assert.strictEqual(autoFair.data.rating, 'fair')
+  assert.strictEqual(autoFair.data.note, '喝了一次奶', 'omitting note must keep previous note')
+
+  const manualPoor = await save({ wakeCount: 1, rating: 'poor', ratingManual: true })
+  assert.strictEqual(manualPoor.data.wakeCount, 1)
+  assert.strictEqual(manualPoor.data.rating, 'poor')
+  assert.strictEqual(manualPoor.data.ratingManual, true)
+
+  const noteOnlyKeep = await save({ note: '4点开始抱睡', noteOnly: true })
+  assert.strictEqual(noteOnlyKeep.success, true)
+  assert.strictEqual(noteOnlyKeep.data.wakeCount, 1)
+  assert.strictEqual(noteOnlyKeep.data.rating, 'poor')
+  assert.strictEqual(noteOnlyKeep.data.ratingManual, true)
+  assert.strictEqual(noteOnlyKeep.data.note, '4点开始抱睡')
 })
 
 test('rating actions wait for a successful read and an untouched note is omitted', async () => {
@@ -405,10 +505,10 @@ test('rating actions wait for a successful read and an untouched note is omitted
   global.Page = v => { def = v }
   require('../pages/sleep/sleep.js')
   const page = { ...def, data: JSON.parse(JSON.stringify(def.data)), setData(p) { Object.assign(this.data, p) } }
-  const pick = () => page.selectNightRating({ currentTarget: { dataset: { rating: 'good' } } })
+  const pick = () => page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
   page.onShow()
   try {
-    const current = { _id: 'nr', startDate: page.data.today, recordType: 'night_rating', rating: 'fair', note: '读到的备注' }
+    const current = { _id: 'nr', startDate: page.data.today, recordType: 'night_rating', wakeCount: 2, rating: 'fair', note: '读到的备注' }
     page.applyRecords([current], page.data.today, false)
     pick()
     page.clearNightRating()
@@ -427,12 +527,15 @@ test('rating actions wait for a successful read and an untouched note is omitted
     await flush()
     pick()
     assert.strictEqual(calls[2].data.action, 'setNightRating')
+    assert.strictEqual(calls[2].data.data.wakeCount, 1)
+    assert.strictEqual(calls[2].data.data.rating, 'good')
     assert.ok(!('note' in calls[2].data.data))
-    const actual = { ...current, rating: 'good', note: '另一设备刚补的备注' }
+    const actual = { ...current, wakeCount: 1, rating: 'good', note: '另一设备刚补的备注' }
     calls[2].resolve({ result: { success: true, _id: current._id, data: actual } })
     await flush()
     assert.strictEqual(page.data.nightNote, actual.note)
     assert.strictEqual(page.data.summary.nightRating.note, actual.note)
+    assert.strictEqual(page.data.summary.nightRating.wakeCount, 1)
     calls[3].resolve({ result: { success: true, data: [actual] } })
     await flush()
     page.bindNightNoteInput({ detail: { value: '' } })
@@ -539,23 +642,26 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   assert.strictEqual(page.data.showForm, true)
   assert.strictEqual(page.data.previewDurationError, '')
 
-  // 昨晚夜间睡眠一键评级、备注草稿保护与清除
-  page.bindNightNoteInput({ detail: { value: '半夜吃了一次奶' } })
+  // 昨晚夜醒次数一键登记、快捷标签、备注草稿保护、手动微调与清除
+  page.toggleNightNoteTag({ currentTarget: { dataset: { tag: '喝夜奶' } } })
+  assert.strictEqual(page.data.nightNote, '喝夜奶')
   assert.strictEqual(page.data.nightNoteDirty, true)
   // 后台刷新返回时不得覆盖未提交备注草稿
-  page.applyRecords([{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'fair', note: '旧备注', ongoing: false }], today, false)
-  assert.strictEqual(page.data.nightNote, '半夜吃了一次奶', 'unsaved nightNote draft must survive refresh')
+  page.applyRecords([{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 3, rating: 'fair', note: '旧备注', ongoing: false }], today, false)
+  assert.strictEqual(page.data.nightNote, '喝夜奶', 'unsaved nightNote draft must survive refresh')
 
-  page.selectNightRating({ currentTarget: { dataset: { rating: 'good' } } })
+  page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
   const rateCall = calls.shift()
   assert.strictEqual(rateCall.data.action, 'setNightRating')
+  assert.strictEqual(rateCall.data.data.wakeCount, 1)
   assert.strictEqual(rateCall.data.data.rating, 'good')
-  assert.strictEqual(rateCall.data.data.note, '半夜吃了一次奶')
-  rateCall.resolve({ result: { success: true, _id: 'nr1' } })
+  assert.strictEqual(rateCall.data.data.note, '喝夜奶')
+  rateCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '喝夜奶' } } })
   await flush()
   assert.strictEqual(page.data.nightNoteDirty, false)
-  // 在列表刷新完成前，本地 summary.nightRating 必须已同步为最新评级，立即保存备注不会把旧评级写回
+  // 在列表刷新完成前，本地 summary.nightRating 必须已同步为最新次数与评级，立即保存备注不会把旧值写回
   assert.strictEqual(page.data.summary.nightRating.rating, 'good')
+  assert.strictEqual(page.data.summary.nightRating.wakeCount, 1)
   const pendingListAfterRate = calls.shift()
   page.bindNightNoteInput({ detail: { value: '补一句备注' } })
   page.saveNightNote()
@@ -563,23 +669,57 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   assert.strictEqual(noteCall.data.action, 'setNightRating')
   assert.strictEqual(noteCall.data.data.rating, 'good', 'saving note before refresh completes must keep new rating')
   assert.strictEqual(noteCall.data.data.note, '补一句备注')
-  noteCall.resolve({ result: { success: true, _id: 'nr1' } })
+  noteCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '补一句备注' } } })
   pendingListAfterRate.resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '半夜吃了一次奶', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '喝夜奶', ongoing: false }]
     }
   })
   await flush()
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, rating: 'good', note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '补一句备注', ongoing: false }]
     }
   })
   await flush()
   assert.strictEqual(page.data.summary.nightRating.rating, 'good')
   assert.strictEqual(page.data.summary.nightRating.note, '补一句备注')
+
+  // 手动自定义次数（如 7 次）与点评级徽章微调
+  page.bindCustomWakeInput({ detail: { value: '7' } })
+  page.saveCustomWakeCount()
+  const customCall = calls.shift()
+  assert.strictEqual(customCall.data.data.wakeCount, 7)
+  assert.strictEqual(customCall.data.data.rating, 'poor')
+  customCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 7, rating: 'poor', note: '补一句备注' } } })
+  await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 7, rating: 'poor', note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
+  assert.strictEqual(page.data.summary.nightRating.wakeCount, 7)
+  assert.strictEqual(page.data.customWakeInput, '7')
+
+  page.cycleNightRating()
+  const manualCall = calls.shift()
+  assert.strictEqual(manualCall.data.data.wakeCount, 7)
+  assert.strictEqual(manualCall.data.data.rating, 'good')
+  assert.strictEqual(manualCall.data.data.ratingManual, true)
+  manualCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 7, rating: 'good', ratingManual: true, note: '补一句备注' } } })
+  await flush()
+  calls.shift().resolve({
+    result: {
+      success: true,
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 7, rating: 'good', ratingManual: true, note: '补一句备注', ongoing: false }]
+    }
+  })
+  await flush()
+  assert.strictEqual(page.data.summary.nightRating.ratingManual, true)
 
   page.clearNightRating()
   const clearCall = calls.shift()
@@ -590,6 +730,7 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   await flush()
   assert.strictEqual(page.data.summary.nightRating, null)
   assert.strictEqual(page.data.nightNote, '')
+  assert.strictEqual(page.data.customWakeInput, '')
   page.onHide()
 })
 

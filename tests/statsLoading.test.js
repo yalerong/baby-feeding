@@ -487,5 +487,102 @@ async function test(name, fn) {
     while (world.diskOperations.length) world.diskOperations.shift()()
   })
 
+  await test('sleep stats tab renders monthly calendar, trend, detail toggle, prev-day feeding link, and redraws feeding chart when returning', async () => {
+    const world = makeWorld()
+    const navigated = []
+    const page = world.page()
+    wx.navigateTo = opts => navigated.push(opts.url)
+    page.onShow()
+    await flush()
+    world.resolve(0, [daily('2026-10-24', 680)])
+    await flush()
+    const drawsBeforeSleep = page.draws.length
+
+    // 切到睡眠统计页签：拉取本月 + 近 14 晚睡眠记录与前日喂养辅助上下文
+    page.switchStatsSection({ currentTarget: { dataset: { section: 'sleep' } } })
+    await flush()
+    assert.strictEqual(page.data.statsSection, 'sleep')
+    const feedCall = world.calls.find(c => c.options.name === 'getStats' && c.options.data.range === 'all')
+    const sleepCall = world.calls.find(c => c.options.name === 'sleepRecord' && c.options.data.action === 'list')
+    assert.ok(sleepCall, 'sleep section must query sleepRecord list')
+    assert.strictEqual(sleepCall.options.data.startDate, '2026-10-01')
+    assert.strictEqual(sleepCall.options.data.endDateExclusive, '2026-11-01')
+    sleepCall.resolve({
+      result: {
+        success: true,
+        data: [
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false },
+          { _id: 'n3', recordType: 'night_rating', startDate: '2026-10-16', wakeCount: 4, rating: 'poor', note: '哭闹', ongoing: false }
+        ]
+      }
+    })
+    if (feedCall) {
+      feedCall.resolve({
+        result: {
+          success: true,
+          dailyStats: [{ date: '2026-10-24', total: 720, breast: 0, formula: 720, waterMl: 60, stoolCount: 1 }]
+        }
+      })
+    }
+    await flush()
+    assert.strictEqual(page.data.sleepMonth, '2026-10')
+    assert.strictEqual(page.data.sleepMonthLabel, '2026年10月')
+    assert.strictEqual(page.data.sleepSummary.recordedNights, 3)
+    assert.strictEqual(page.data.sleepSummary.goodCount, 1)
+    assert.strictEqual(page.data.sleepSummary.fairCount, 1)
+    assert.strictEqual(page.data.sleepSummary.poorCount, 1)
+    assert.strictEqual(page.data.sleepTrend.visible, true)
+    assert.strictEqual(page.data.sleepTrend.tone, 'better')
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
+    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('前日(10-24)'))
+    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('奶量 720ml'))
+    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('饮水 60ml'))
+
+    // 切上个月并拒绝跳到未来月份；点「今」可回到当月今天
+    page.nextSleepMonth()
+    assert.strictEqual(page.data.sleepMonth, '2026-10', 'nextSleepMonth must not advance past current month')
+    page.prevSleepMonth()
+    await flush()
+    const sepCall = world.calls[world.calls.length - 1]
+    assert.strictEqual(sepCall.options.name, 'sleepRecord')
+    assert.strictEqual(sepCall.options.data.startDate, '2026-09-01')
+    assert.strictEqual(sepCall.options.data.endDateExclusive, '2026-10-01')
+    sepCall.resolve({ result: { success: true, data: [] } })
+    await flush()
+    assert.strictEqual(page.data.sleepMonth, '2026-09')
+    assert.strictEqual(page.data.sleepTrend.visible, false)
+    page.goSleepTodayMonth()
+    await flush()
+    const octRefresh = world.calls[world.calls.length - 1]
+    octRefresh.resolve({
+      result: {
+        success: true,
+        data: [
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false }
+        ]
+      }
+    })
+    await flush()
+    assert.strictEqual(page.data.sleepMonth, '2026-10')
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
+
+    // 点击未来日期被忽略，点击历史日期切换选中并可带日期跳转编辑
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-28' } } })
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-24' } } })
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-24')
+    page.toggleSleepDetail()
+    assert.strictEqual(page.data.sleepShowDetail, true)
+    page.goSleepForDate({ currentTarget: { dataset: { date: '2026-10-24' } } })
+    assert.strictEqual(navigated[0], '/pages/sleep/sleep?date=2026-10-24')
+
+    // 切回喂养统计时重绘 canvas 图表
+    page.switchStatsSection({ currentTarget: { dataset: { section: 'feeding' } } })
+    assert.strictEqual(page.data.statsSection, 'feeding')
+    assert.strictEqual(page.draws.length, drawsBeforeSleep + 1, 'returning to feeding tab must redraw canvas after remount')
+  })
+
   process.exitCode = failures ? 1 : 0
 })()

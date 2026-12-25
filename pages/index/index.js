@@ -74,7 +74,11 @@ Page(mergePageModules(reviewMethods, supplementMethods, dailyCareMethods, quickF
       text: ''
     },
     dailyReview: emptyDailyReview(),
-    nightRatingOptions: sleepLog.NIGHT_RATING_OPTIONS,
+    nightWakeQuickOptions: sleepLog.NIGHT_WAKE_QUICK_OPTIONS.map(opt => ({
+      ...opt,
+      shortLabel: opt.count === 5 ? '5+' : opt.label
+    })),
+    nightNoteTags: sleepLog.NIGHT_NOTE_TAGS,
     supplementReminder: {
       visible: false,
       day: 0,

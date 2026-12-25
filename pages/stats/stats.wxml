@@ -1,4 +1,11 @@
 <view class="container">
+  <!-- 顶部模块切换：喂养统计 / 睡眠统计 -->
+  <view class="section-tabs">
+    <view class="section-tab {{statsSection === 'feeding' ? 'active' : ''}}" data-section="feeding" bindtap="switchStatsSection">🍼 喂养统计</view>
+    <view class="section-tab {{statsSection === 'sleep' ? 'active sleep-active' : ''}}" data-section="sleep" bindtap="switchStatsSection">🌙 睡眠统计</view>
+  </view>
+
+  <block wx:if="{{statsSection === 'feeding'}}">
   <!-- 范围选择 -->
   <view class="range-bar">
     <view class="range-item {{range === '7' ? 'active' : ''}}" data-range="7" bindtap="switchRange">7天</view>
@@ -157,5 +164,183 @@
       </view>
     </view>
   </view>
+  </block>
+  </block>
+
+  <block wx:if="{{statsSection === 'sleep'}}">
+    <view wx:if="{{sleepLoadError}}" class="card stats-error">
+      <text>{{sleepLoadError}}</text>
+      <button size="mini" bindtap="retrySleepStats">重试</button>
+    </view>
+
+    <!-- 近 7 晚 vs 前 7 晚趋势条 -->
+    <view wx:if="{{sleepTrend.visible}}" class="card sleep-trend-card trend-{{sleepTrend.tone}}">
+      <view class="sleep-trend-title">{{sleepTrend.title}}</view>
+      <view class="sleep-trend-sub">{{sleepTrend.subtitle}}</view>
+    </view>
+
+    <!-- 睡眠红黄绿月历卡 -->
+    <view class="card sleep-calendar-card">
+      <view class="cal-header">
+        <view class="cal-nav-btn" bindtap="prevSleepMonth">‹</view>
+        <picker mode="date" fields="month" value="{{sleepMonth}}" end="{{sleepCurrentMonth}}" bindchange="onSleepMonthPick">
+          <view class="cal-month-title">
+            <text>{{sleepMonthLabel}}</text>
+            <text class="cal-month-caret">▾</text>
+          </view>
+        </picker>
+        <view class="cal-right-actions">
+          <view class="cal-nav-btn {{sleepMonth >= sleepCurrentMonth ? 'disabled' : ''}}" bindtap="nextSleepMonth">›</view>
+          <view class="cal-today-btn" bindtap="goSleepTodayMonth">今</view>
+        </view>
+      </view>
+
+      <view class="cal-hint-row">
+        <text class="cal-hint-text">日期按起床当天计（如 25 日 = 24 日晚）</text>
+        <text wx:if="{{sleepLoading}}" class="cal-loading-text">同步中…</text>
+      </view>
+
+      <view class="cal-weekdays">
+        <view class="cal-weekday" wx:for="{{sleepWeekdays}}" wx:key="*this">{{item}}</view>
+      </view>
+
+      <view class="cal-grid">
+        <view
+          wx:for="{{sleepCalendarCells}}"
+          wx:key="date"
+          class="cal-cell {{item.inMonth ? '' : 'out-month'}} {{item.isFuture ? 'future' : ''}} {{item.isToday ? 'is-today' : ''}} {{selectedSleepDate === item.date ? 'is-selected' : ''}}"
+          data-date="{{item.date}}"
+          bindtap="onSleepDayTap"
+        >
+          <view class="cal-day-num">{{item.day}}</view>
+          <view class="cal-marker-slot">
+            <block wx:if="{{item.inMonth && item.rating}}">
+              <view wx:if="{{!sleepShowDetail}}" class="cal-dot dot-{{item.rating}}"></view>
+              <view wx:else class="cal-detail-pill pill-{{item.rating}}">
+                <text class="cal-detail-dot"></text>
+                <text>{{item.wakeShortText}}</text>
+              </view>
+            </block>
+          </view>
+        </view>
+      </view>
+
+      <!-- 图例与详细开关 -->
+      <view class="cal-footer">
+        <view class="cal-legend">
+          <view class="cal-legend-item">
+            <view class="cal-dot dot-good"></view>
+            <text>优 0-1次</text>
+          </view>
+          <view class="cal-legend-item">
+            <view class="cal-dot dot-fair"></view>
+            <text>良 2-3次</text>
+          </view>
+          <view class="cal-legend-item">
+            <view class="cal-dot dot-poor"></view>
+            <text>差 4次+</text>
+          </view>
+        </view>
+        <view class="cal-detail-switch {{sleepShowDetail ? 'on' : ''}}" bindtap="toggleSleepDetail">
+          <view class="cal-switch-knob"></view>
+          <text class="cal-switch-text">详细</text>
+        </view>
+      </view>
+
+      <!-- 选中日期详情 -->
+      <view class="cal-day-detail" wx:if="{{selectedSleepDay}}">
+        <view class="cal-detail-head">
+          <view class="cal-detail-date-wrap">
+            <text class="cal-detail-date">{{selectedSleepDay.date}}</text>
+            <text wx:if="{{selectedSleepDay.isToday}}" class="cal-today-tag">今天</text>
+            <text wx:if="{{selectedSleepDay.rating}}" class="sleep-grade-chip chip-{{selectedSleepDay.rating}}">
+              <text class="sleep-chip-dot"></text>{{selectedSleepDay.ratingLabel}}{{selectedSleepDay.ratingManual ? '(手动)' : ''}}{{selectedSleepDay.wakeCountText ? ' · ' + selectedSleepDay.wakeCountText : ''}}
+            </text>
+            <text wx:else class="sleep-grade-chip chip-none">未记录</text>
+          </view>
+          <text class="cal-detail-action" data-date="{{selectedSleepDay.date}}" bindtap="goSleepForDate">{{selectedSleepDay.rating ? '修改 ›' : '补记 ›'}}</text>
+        </view>
+        <view class="cal-detail-meta" wx:if="{{selectedSleepDay.note}}">📝 {{selectedSleepDay.note}}</view>
+        <view class="cal-detail-meta" wx:if="{{selectedSleepDay.napCount > 0}}">☀️ 当日小睡 {{selectedSleepDay.napCount}} 次{{selectedSleepDay.napText ? ' · ' + selectedSleepDay.napText : ''}}</view>
+        <view class="cal-detail-meta feeding-link" wx:if="{{selectedSleepDay.prevDayFeedingText}}">🍼 {{selectedSleepDay.prevDayFeedingText}}</view>
+      </view>
+    </view>
+
+    <!-- 本月睡眠概览卡 -->
+    <view class="card sleep-summary-card">
+      <view class="sleep-card-head">
+        <text class="sleep-card-title">{{sleepMonthLabel}} 睡眠概览</text>
+        <text class="sleep-card-link" bindtap="goSleepPage">去记睡眠 ›</text>
+      </view>
+      <view class="summary-row sleep-summary-row">
+        <view class="summary-item">
+          <view class="summary-num">{{sleepSummary.recordedNights}}</view>
+          <view class="summary-label">已记晚数</view>
+        </view>
+        <view class="summary-item">
+          <view class="summary-num sleep-good-text">{{sleepSummary.goodCount}}</view>
+          <view class="summary-label">优(绿)</view>
+        </view>
+        <view class="summary-item">
+          <view class="summary-num sleep-fair-text">{{sleepSummary.fairCount}}</view>
+          <view class="summary-label">良(黄)</view>
+        </view>
+        <view class="summary-item">
+          <view class="summary-num sleep-poor-text">{{sleepSummary.poorCount}}</view>
+          <view class="summary-label">差(红)</view>
+        </view>
+      </view>
+
+      <block wx:if="{{sleepSummary.recordedNights > 0}}">
+        <view class="sleep-ratio-bar">
+          <view wx:if="{{sleepSummary.goodCount > 0}}" class="sleep-ratio-seg seg-good" style="flex: {{sleepSummary.goodCount}};"></view>
+          <view wx:if="{{sleepSummary.fairCount > 0}}" class="sleep-ratio-seg seg-fair" style="flex: {{sleepSummary.fairCount}};"></view>
+          <view wx:if="{{sleepSummary.poorCount > 0}}" class="sleep-ratio-seg seg-poor" style="flex: {{sleepSummary.poorCount}};"></view>
+        </view>
+        <view class="sleep-ratio-labels">
+          <text class="sleep-good-text">优 {{sleepSummary.goodPct}}%</text>
+          <text class="sleep-fair-text">良 {{sleepSummary.fairPct}}%</text>
+          <text class="sleep-poor-text">差 {{sleepSummary.poorPct}}%</text>
+        </view>
+      </block>
+
+      <view class="avg-box" wx:if="{{sleepSummary.avgWakeCount !== null || sleepSummary.napDays > 0}}">
+        <view class="avg-row">
+          <view class="avg-item" wx:if="{{sleepSummary.avgWakeCount !== null}}">
+            <text class="avg-num sleep-wake-text">{{sleepSummary.avgWakeCount}}</text>
+            <text class="avg-label">平均夜醒 次/晚（{{sleepSummary.wakeCountNights}}晚）</text>
+          </view>
+          <view class="avg-item" wx:if="{{sleepSummary.napDays > 0}}">
+            <text class="avg-num">{{sleepSummary.avgNapText}}</text>
+            <text class="avg-label">白天小睡 日均（{{sleepSummary.napDays}}天）</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 本月夜间明细 -->
+    <view class="card sleep-list-card">
+      <view class="list-title">{{sleepMonthLabel}} 夜间明细</view>
+      <block wx:if="{{sleepNightItems.length > 0}}">
+        <view class="sleep-day-row" wx:for="{{sleepNightItems}}" wx:key="date" data-date="{{item.date}}" bindtap="goSleepForDate">
+          <view class="sleep-day-left">
+            <view class="sleep-day-top">
+              <view class="cal-dot dot-{{item.rating}}"></view>
+              <text class="sleep-day-date">{{item.shortDate}}</text>
+              <text class="sleep-grade-chip chip-{{item.rating}}">{{item.ratingLabel}}{{item.ratingManual ? '(手动)' : ''}}</text>
+              <text class="sleep-day-wake">{{item.wakeCountText || '旧评级'}}</text>
+            </view>
+            <view class="sleep-day-note" wx:if="{{item.note}}">{{item.note}}</view>
+            <view class="sleep-day-nap" wx:if="{{item.napCount > 0}}">☀️ 小睡 {{item.napCount}} 次{{item.napText ? ' · ' + item.napText : ''}}</view>
+          </view>
+          <text class="sleep-day-arrow">›</text>
+        </view>
+      </block>
+      <view wx:else class="empty-tip sleep-empty">
+        <text class="empty-emoji">🌙</text>
+        {{sleepLoading ? '加载中...' : '这个月还没有夜间睡眠记录'}}
+        <view class="sleep-empty-action" bindtap="goSleepPage">去记昨晚夜醒次数 ›</view>
+      </view>
+    </view>
   </block>
 </view>

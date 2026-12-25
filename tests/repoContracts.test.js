@@ -200,6 +200,9 @@ test('split page sub-modules have no colliding method names', () => {
       seen.set(key, modName)
     }
   }
+
+  const sleepStatsMod = require(path.join(ROOT, 'pages/stats/sleepStats.js')).createSleepStatsMethods(stubDeps)
+  assert.ok(Object.keys(sleepStatsMod).length >= 10, 'pages/stats/sleepStats.js should export sleep stats methods')
 })
 
 test('reloading pages/index/index.js injects fresh pageSnapshot into all extracted sub-modules', async () => {

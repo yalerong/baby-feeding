@@ -1,7 +1,7 @@
 // 首页「昨日记录审查 + 昨晚睡眠评级」子模块（无模块级可变状态，由 index.js 注入依赖）
 
 function emptyDailyReview() {
-  return { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0 }
+  return { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0, wakeCount: null, rating: '', ratingLabel: '', ratingManual: false }
 }
 
 function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReviewError, sleepLog }) {
@@ -65,6 +65,11 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       const review = feedingAudit.buildDailyReview(records)
       const previous = this.data.dailyReview
       const draft = previous.date === date && !previous.saved ? previous : {}
+      const draftWake = sleepLog.normalizeWakeCount(draft.wakeCount)
+      const draftAuto = draftWake !== null ? sleepLog.ratingFromWakeCount(draftWake) : ''
+      const draftManual = Boolean(draft.ratingManual && draftAuto && draft.rating && draft.rating !== draftAuto)
+      const draftRating = draftManual ? draft.rating : (draftAuto || draft.rating || '')
+      const draftMeta = sleepLog.getNightRatingMeta(draftRating)
       this.setData({
         dailyReview: {
           visible: true,
@@ -72,7 +77,10 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
           feedingCount: review.feedingCount,
           totalMilk: review.totalMilk,
           closePairCount: review.closePairs.length,
-          rating: draft.rating || '',
+          wakeCount: draftWake,
+          rating: draftRating,
+          ratingLabel: draftMeta ? draftMeta.label : '',
+          ratingManual: draftManual,
           note: draft.note || '',
           saved: false
         }
@@ -103,7 +111,10 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
             loading: false,
             loadFailed: false,
             saved: !!night,
+            wakeCount: night ? night.wakeCount : latest.wakeCount,
             rating: night ? night.rating : latest.rating,
+            ratingLabel: night ? night.ratingLabel : (latest.ratingLabel || ''),
+            ratingManual: night ? Boolean(night.ratingManual) : Boolean(latest.ratingManual),
             note: night ? night.note || '' : latest.note
           }
         })
@@ -112,11 +123,71 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       }
     },
 
-    selectReviewRating(e) {
-      const { rating } = e.currentTarget.dataset
+    selectReviewWakeCount(e) {
+      const wakeCount = sleepLog.normalizeWakeCount(e.currentTarget.dataset.count)
       const review = this.data.dailyReview
-      if (review.saved || review.loading || review.saving || !sleepLog.getNightRatingMeta(rating)) return
-      this.setData({ dailyReview: { ...review, rating } })
+      if (review.saved || review.loading || review.saving || wakeCount === null) return
+      const rating = sleepLog.ratingFromWakeCount(wakeCount)
+      const meta = sleepLog.getNightRatingMeta(rating)
+      this.setData({
+        dailyReview: {
+          ...review,
+          wakeCount,
+          rating,
+          ratingLabel: meta ? meta.label : '',
+          ratingManual: false
+        }
+      })
+    },
+
+    stepReviewWakeCount(e) {
+      const review = this.data.dailyReview
+      if (review.saved || review.loading || review.saving) return
+      const delta = Number(e.currentTarget.dataset.delta) || 0
+      if (!delta) return
+      const base = sleepLog.normalizeWakeCount(review.wakeCount)
+      const next = Math.max(0, Math.min(sleepLog.MAX_NIGHT_WAKE_COUNT, (base !== null ? base : 5) + delta))
+      const rating = sleepLog.ratingFromWakeCount(next)
+      const meta = sleepLog.getNightRatingMeta(rating)
+      this.setData({
+        dailyReview: {
+          ...review,
+          wakeCount: next,
+          rating,
+          ratingLabel: meta ? meta.label : '',
+          ratingManual: false
+        }
+      })
+    },
+
+    cycleReviewRating() {
+      const review = this.data.dailyReview
+      if (review.saved || review.loading || review.saving || !review.rating) return
+      const nextRating = sleepLog.nextNightRating(review.rating)
+      const meta = sleepLog.getNightRatingMeta(nextRating)
+      const autoRating = review.wakeCount !== null && review.wakeCount !== undefined
+        ? sleepLog.ratingFromWakeCount(review.wakeCount)
+        : ''
+      this.setData({
+        dailyReview: {
+          ...review,
+          rating: nextRating,
+          ratingLabel: meta ? meta.label : '',
+          ratingManual: Boolean(autoRating && nextRating !== autoRating)
+        }
+      })
+    },
+
+    toggleReviewNoteTag(e) {
+      const review = this.data.dailyReview
+      const tag = e.currentTarget.dataset.tag
+      if (review.saved || review.loading || review.saving || !tag) return
+      this.setData({
+        dailyReview: {
+          ...review,
+          note: sleepLog.toggleNoteTag(review.note, tag)
+        }
+      })
     },
 
     bindReviewNote(e) {
@@ -156,17 +227,42 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       try {
         if (savingSleep) {
           const note = review.note.trim()
+          const wakeCount = sleepLog.normalizeWakeCount(review.wakeCount)
+          const autoRating = wakeCount !== null ? sleepLog.ratingFromWakeCount(wakeCount) : ''
+          const ratingManual = Boolean(review.ratingManual && autoRating && review.rating && review.rating !== autoRating)
+          const payload = {
+            date: todayDate,
+            rating: ratingManual ? review.rating : (autoRating || review.rating),
+            ...(wakeCount !== null ? { wakeCount } : {}),
+            ...(ratingManual ? { ratingManual: true } : {}),
+            note
+          }
           const { result } = await wx.cloud.callFunction({
             name: 'sleepRecord',
-            data: { action: 'createNightRating', familyCode, data: { date: todayDate, rating: review.rating, note } }
+            data: { action: 'createNightRating', familyCode, data: payload }
           })
           const existing = result && result.existing
           if (!result || (!result.success && !existing)) throw new Error('保存睡眠评级失败')
           pageSnapshot.invalidate('sleep')
           if (!current()) return
           if (existing) {
-            this.setData({ dailyReview: { ...review, saving: false, saved: true, rating: existing.rating, note: existing.note || '' } })
-            wx.showToast({ title: '已有评级，请核对', icon: 'none' })
+            const existingRating = sleepLog.getEffectiveNightRating(existing) || existing.rating || ''
+            const existingMeta = sleepLog.getNightRatingMeta(existingRating)
+            const existingWake = sleepLog.normalizeWakeCount(existing.wakeCount)
+            const existingAuto = existingWake !== null ? sleepLog.ratingFromWakeCount(existingWake) : ''
+            this.setData({
+              dailyReview: {
+                ...review,
+                saving: false,
+                saved: true,
+                wakeCount: existingWake,
+                rating: existingRating,
+                ratingLabel: existingMeta ? existingMeta.label : '',
+                ratingManual: Boolean(existing.ratingManual && existingAuto && existingRating !== existingAuto),
+                note: existing.note || ''
+              }
+            })
+            wx.showToast({ title: '已有夜间记录，请核对', icon: 'none' })
             return
           }
           this.setData({ dailyReview: { ...review, saving: true, saved: true, note } })
