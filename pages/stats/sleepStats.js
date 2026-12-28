@@ -19,6 +19,13 @@ function emptySleepSummary() {
     poorPct: 0,
     wakeCountNights: 0,
     avgWakeCount: null,
+    halfWakeNights: 0,
+    firstHalfWakeTotal: 0,
+    secondHalfWakeTotal: 0,
+    avgFirstHalfWake: null,
+    avgSecondHalfWake: null,
+    firstHalfPct: 0,
+    secondHalfPct: 0,
     napDays: 0,
     napCountTotal: 0,
     avgNapMinutes: 0,
@@ -31,7 +38,8 @@ function emptySleepTrend() {
     visible: false,
     tone: 'neutral',
     title: '',
-    subtitle: ''
+    subtitle: '',
+    halfSummary: ''
   }
 }
 
@@ -114,7 +122,12 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         ratingManual: Boolean(cell.ratingManual),
         ratingLabel: cell.ratingLabel,
         wakeCount: cell.wakeCount,
+        firstHalfWakeCount: cell.firstHalfWakeCount !== undefined ? cell.firstHalfWakeCount : null,
+        secondHalfWakeCount: cell.secondHalfWakeCount !== undefined ? cell.secondHalfWakeCount : null,
+        hasHalfBreakdown: Boolean(cell.hasHalfBreakdown),
         wakeCountText: cell.wakeCountText,
+        halfWakeCompactText: cell.halfWakeCompactText || '',
+        halfWakeDetailText: cell.halfWakeDetailText || '',
         note: cell.note,
         napCount: cell.napCount,
         napText: cell.napText,

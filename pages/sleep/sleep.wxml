@@ -20,7 +20,7 @@
       </view>
       <view class="summary-cell">
         <view class="summary-value rating-{{summary.nightRating ? summary.nightRating.rating : 'none'}}">{{summary.nightDisplayText}}</view>
-        <view class="summary-label">🌙 {{selectedDate === today ? '昨晚' : '前晚'}}睡眠</view>
+        <view class="summary-label">🌙 {{selectedDate === today ? '昨晚' : '前晚'}}睡眠{{summary.nightBreakdownText ? '（' + summary.nightBreakdownText + '）' : ''}}</view>
       </view>
     </view>
     <view class="calendar-shortcut" bindtap="goSleepCalendar">
@@ -29,12 +29,12 @@
     </view>
   </view>
 
-  <!-- 昨晚夜醒次数登记（自动匹配 优/良/差：0-1优绿 / 2-3良黄 / 4+差红） -->
+  <!-- 昨晚夜醒详情（前半夜 + 后半夜自动求和评级：0-1优绿 / 2-3良黄 / 4+差红） -->
   <view class="card night-card">
     <view class="night-head">
       <view>
-        <view class="night-title">🌙 {{selectedDate === today ? '昨晚夜醒几次？' : selectedDate + ' 前一晚夜醒次数'}}</view>
-        <view class="night-sub">填夜醒次数自动匹配：0–1次优(绿) · 2–3次良(黄) · 4次+差(红)</view>
+        <view class="night-title">🌙 {{selectedDate === today ? '昨晚夜醒详情' : selectedDate + ' 前一晚夜醒详情'}}</view>
+        <view class="night-sub">以 01:00 分前后半夜，自动求和：0–1优(绿) · 2–3良(黄) · 4+差(红)</view>
       </view>
       <text class="night-clear" wx:if="{{nightReady && summary.nightRating}}" bindtap="clearNightRating">清除</text>
     </view>
@@ -42,41 +42,71 @@
     <view wx:if="{{!nightReady && loading}}" class="night-sub">正在同步夜间记录…</view>
     <view wx:elif="{{!nightReady}}" class="night-sub" bindtap="retryLoad">夜间记录加载失败，点此重试</view>
     <block wx:else>
-      <view wx:if="{{summary.nightRating}}" class="auto-grade-banner grade-{{summary.nightRating.rating}}" bindtap="cycleNightRating">
+      <view wx:if="{{nightDraft.rating}}" class="auto-grade-banner grade-{{nightDraft.rating}}" bindtap="cycleNightRating">
         <view class="auto-grade-dot"></view>
-        <text class="auto-grade-text">{{summary.nightRating.ratingManual ? '手动评级' : '自动评级'}}：{{summary.nightRating.ratingLabel}}</text>
-        <text class="auto-grade-sub">{{summary.nightRating.wakeCount !== null ? '夜醒 ' + summary.nightRating.wakeCount + ' 次 · 点此微调 ↻' : '旧评级 · 点此微调 ↻'}}</text>
+        <text class="auto-grade-text">{{nightDraft.ratingManual ? '手动评级' : '自动评级'}}：{{nightDraft.ratingLabel}}</text>
+        <text class="auto-grade-sub">
+          {{nightDraft.hasHalfBreakdown ? '共 ' + nightDraft.wakeCount + ' 次（' + nightDraft.halfWakeCompactText + '）· 点此微调 ↻' : (nightDraft.wakeCount !== null ? '夜醒 ' + nightDraft.wakeCount + ' 次 · 点此微调 ↻' : '旧评级 · 点此微调 ↻')}}
+        </text>
       </view>
 
-      <view class="wake-grid">
-        <view
-          wx:for="{{nightWakeQuickOptions}}"
-          wx:key="count"
-          class="wake-pill wake-{{item.rating}} {{summary.nightRating && summary.nightRating.wakeCount === item.count ? 'active' : ''}}"
-          data-count="{{item.count}}"
-          bindtap="selectNightWakeCount"
-        >
-          <view class="wake-pill-num">{{item.label}}</view>
-          <view class="wake-pill-dot"></view>
+      <view
+        class="whole-night-btn {{nightDraft.wakeCount === 0 && nightDraft.firstHalfWakeCount === 0 && nightDraft.secondHalfWakeCount === 0 ? 'active' : ''}}"
+        bindtap="selectWholeNightSleep"
+      >
+        <text class="whole-night-title">😴 一键记整觉（0 次）</text>
+        <text class="whole-night-sub">前半夜 0 · 后半夜 0</text>
+      </view>
+
+      <view class="half-wake-card">
+        <view class="half-wake-head">
+          <view class="half-wake-label-wrap">
+            <text class="half-wake-title">前半夜</text>
+            <text class="half-wake-range">入睡–01:00</text>
+          </view>
+          <view class="half-stepper">
+            <view class="wake-step-btn {{nightDraft.firstHalfWakeCount === null || nightDraft.firstHalfWakeCount <= 0 ? 'disabled' : ''}}" data-half="first" data-delta="-1" bindtap="stepHalfWakeCount">−</view>
+            <text class="half-step-val">{{nightDraft.firstHalfWakeCount !== null ? nightDraft.firstHalfWakeCount + '次' : '--'}}</text>
+            <view class="wake-step-btn {{nightDraft.wakeCount >= 30 ? 'disabled' : ''}}" data-half="first" data-delta="1" bindtap="stepHalfWakeCount">+</view>
+          </view>
+        </view>
+        <view class="wake-grid">
+          <view
+            wx:for="{{halfWakeQuickOptions}}"
+            wx:key="count"
+            class="wake-pill {{nightDraft.firstHalfWakeCount !== null && (item.count === 4 ? nightDraft.firstHalfWakeCount >= 4 : nightDraft.firstHalfWakeCount === item.count) ? 'active' : ''}}"
+            data-half="first"
+            data-count="{{item.count}}"
+            bindtap="selectHalfWakeCount"
+          >
+            <view class="wake-pill-num">{{item.label}}</view>
+          </view>
         </view>
       </view>
 
-      <view class="wake-custom-row">
-        <text class="wake-custom-label">更多/手动次数</text>
-        <view class="wake-custom-controls">
-          <view class="wake-step-btn" data-delta="-1" bindtap="stepCustomWakeCount">−</view>
-          <input
-            class="wake-custom-input"
-            type="number"
-            maxlength="2"
-            placeholder="0-30"
-            value="{{customWakeInput}}"
-            disabled="{{saving}}"
-            bindinput="bindCustomWakeInput"
-            bindconfirm="saveCustomWakeCount"
-          />
-          <view class="wake-step-btn" data-delta="1" bindtap="stepCustomWakeCount">+</view>
-          <button class="wake-custom-save" disabled="{{saving || !customWakeInput}}" bindtap="saveCustomWakeCount">确定</button>
+      <view class="half-wake-card">
+        <view class="half-wake-head">
+          <view class="half-wake-label-wrap">
+            <text class="half-wake-title">后半夜</text>
+            <text class="half-wake-range">01:00–起床</text>
+          </view>
+          <view class="half-stepper">
+            <view class="wake-step-btn {{nightDraft.secondHalfWakeCount === null || nightDraft.secondHalfWakeCount <= 0 ? 'disabled' : ''}}" data-half="second" data-delta="-1" bindtap="stepHalfWakeCount">−</view>
+            <text class="half-step-val">{{nightDraft.secondHalfWakeCount !== null ? nightDraft.secondHalfWakeCount + '次' : '--'}}</text>
+            <view class="wake-step-btn {{nightDraft.wakeCount >= 30 ? 'disabled' : ''}}" data-half="second" data-delta="1" bindtap="stepHalfWakeCount">+</view>
+          </view>
+        </view>
+        <view class="wake-grid">
+          <view
+            wx:for="{{halfWakeQuickOptions}}"
+            wx:key="count"
+            class="wake-pill {{nightDraft.secondHalfWakeCount !== null && (item.count === 4 ? nightDraft.secondHalfWakeCount >= 4 : nightDraft.secondHalfWakeCount === item.count) ? 'active' : ''}}"
+            data-half="second"
+            data-count="{{item.count}}"
+            bindtap="selectHalfWakeCount"
+          >
+            <view class="wake-pill-num">{{item.label}}</view>
+          </view>
         </view>
       </view>
 
@@ -90,16 +120,17 @@
           placeholder="备注（可选，如：4 点开始抱睡、喝奶后秒睡）"
           maxlength="200"
           value="{{nightNote}}"
-          bindinput="bindNightNoteInput"
-          bindconfirm="saveNightNote"
-        />
-        <button
-          class="night-note-btn"
-          wx:if="{{summary.nightRating && nightNoteDirty}}"
           disabled="{{saving}}"
-          bindtap="saveNightNote"
-        >保存备注</button>
+          bindinput="bindNightNoteInput"
+          bindconfirm="saveNightRecord"
+        />
       </view>
+
+      <button
+        class="night-save-btn {{hasNightChanges ? 'ready' : ''}}"
+        disabled="{{saving || !hasNightChanges}}"
+        bindtap="saveNightRecord"
+      >{{summary.nightRating ? (hasNightChanges ? '保存修改' : '已保存') : '保存昨晚记录'}}</button>
     </block>
   </view>
 

@@ -129,9 +129,9 @@
     <view class="review-sleep">
       <view class="review-sleep-head">
         <view class="review-sleep-title-row">
-          <text class="daily-review-title">昨晚夜醒次数</text>
+          <text class="daily-review-title">昨晚夜醒</text>
           <text wx:if="{{dailyReview.rating}}" class="review-grade-badge grade-{{dailyReview.rating}}" bindtap="cycleReviewRating">
-            <text class="grade-dot"></text>{{dailyReview.ratingLabel}}{{dailyReview.ratingManual ? '(手动)' : ''}}{{dailyReview.wakeCount !== null && dailyReview.wakeCount !== undefined ? ' · ' + dailyReview.wakeCount + '次' : ''}}{{!dailyReview.saved ? ' ↻' : ''}}
+            <text class="grade-dot"></text>{{dailyReview.ratingLabel}}{{dailyReview.ratingManual ? '(手动)' : ''}}{{dailyReview.wakeCount !== null && dailyReview.wakeCount !== undefined ? ' · 共' + dailyReview.wakeCount + '次' : ''}}{{dailyReview.halfWakeCompactText ? ' (' + dailyReview.halfWakeCompactText + ')' : ''}}{{!dailyReview.saved ? ' ↻' : ''}}
           </text>
         </view>
         <text wx:if="{{dailyReview.loading}}" class="daily-review-desc">读取中…</text>
@@ -143,23 +143,59 @@
           <view wx:if="{{dailyReview.note}}" class="daily-review-desc">备注：{{dailyReview.note}}</view>
         </block>
         <block wx:else>
-          <view class="review-sleep-rule">0–1 次优(绿) · 2–3 次良(黄) · 4 次及以上差(红)，点徽章可微调</view>
-          <view class="review-wakes">
-            <button wx:for="{{nightWakeQuickOptions}}" wx:key="count"
-              class="review-wake wake-{{item.rating}} {{(item.count === 5 ? dailyReview.wakeCount >= 5 : dailyReview.wakeCount === item.count) ? 'selected' : ''}}"
-              data-count="{{item.count}}" bindtap="selectReviewWakeCount"
-              disabled="{{dailyReview.saving}}">
-              {{item.shortLabel}}
-            </button>
+          <view class="review-sleep-rule-row">
+            <text class="review-sleep-rule">0–1优 · 2–3良 · 4+差（01:00 分界，点徽章微调）</text>
+            <button
+              class="review-whole-btn {{dailyReview.wakeCount === 0 && dailyReview.firstHalfWakeCount === 0 && dailyReview.secondHalfWakeCount === 0 ? 'selected' : ''}}"
+              bindtap="selectReviewWholeNight"
+              disabled="{{dailyReview.saving}}"
+            >😴 整觉 0次</button>
           </view>
-          <view wx:if="{{dailyReview.wakeCount !== null && dailyReview.wakeCount >= 5}}" class="review-wake-stepper">
-            <text class="review-stepper-label">更多夜醒次数</text>
-            <view class="review-stepper-controls">
-              <button class="review-step-btn" data-delta="-1" bindtap="stepReviewWakeCount" disabled="{{dailyReview.saving || dailyReview.wakeCount <= 0}}">−</button>
-              <text class="review-step-val">{{dailyReview.wakeCount}} 次</text>
-              <button class="review-step-btn" data-delta="1" bindtap="stepReviewWakeCount" disabled="{{dailyReview.saving || dailyReview.wakeCount >= 30}}">+</button>
+
+          <view class="review-half-block">
+            <view class="review-half-head">
+              <view class="review-half-label-wrap">
+                <text class="review-half-label">前半夜</text>
+                <text class="review-half-range">入睡–01:00</text>
+              </view>
+              <view wx:if="{{dailyReview.firstHalfWakeCount !== null && dailyReview.firstHalfWakeCount >= 4}}" class="review-stepper-controls">
+                <button class="review-step-btn" data-half="first" data-delta="-1" bindtap="stepReviewHalfWake" disabled="{{dailyReview.saving || dailyReview.firstHalfWakeCount <= 0}}">−</button>
+                <text class="review-step-val">{{dailyReview.firstHalfWakeCount}} 次</text>
+                <button class="review-step-btn" data-half="first" data-delta="1" bindtap="stepReviewHalfWake" disabled="{{dailyReview.saving || dailyReview.wakeCount >= 30}}">+</button>
+              </view>
+            </view>
+            <view class="review-wakes">
+              <button wx:for="{{halfWakeQuickOptions}}" wx:key="count"
+                class="review-wake {{dailyReview.firstHalfWakeCount !== null && (item.count === 4 ? dailyReview.firstHalfWakeCount >= 4 : dailyReview.firstHalfWakeCount === item.count) ? 'selected' : ''}}"
+                data-half="first" data-count="{{item.count}}" bindtap="selectReviewHalfWake"
+                disabled="{{dailyReview.saving}}">
+                {{item.shortLabel}}
+              </button>
             </view>
           </view>
+
+          <view class="review-half-block">
+            <view class="review-half-head">
+              <view class="review-half-label-wrap">
+                <text class="review-half-label">后半夜</text>
+                <text class="review-half-range">01:00–起床</text>
+              </view>
+              <view wx:if="{{dailyReview.secondHalfWakeCount !== null && dailyReview.secondHalfWakeCount >= 4}}" class="review-stepper-controls">
+                <button class="review-step-btn" data-half="second" data-delta="-1" bindtap="stepReviewHalfWake" disabled="{{dailyReview.saving || dailyReview.secondHalfWakeCount <= 0}}">−</button>
+                <text class="review-step-val">{{dailyReview.secondHalfWakeCount}} 次</text>
+                <button class="review-step-btn" data-half="second" data-delta="1" bindtap="stepReviewHalfWake" disabled="{{dailyReview.saving || dailyReview.wakeCount >= 30}}">+</button>
+              </view>
+            </view>
+            <view class="review-wakes">
+              <button wx:for="{{halfWakeQuickOptions}}" wx:key="count"
+                class="review-wake {{dailyReview.secondHalfWakeCount !== null && (item.count === 4 ? dailyReview.secondHalfWakeCount >= 4 : dailyReview.secondHalfWakeCount === item.count) ? 'selected' : ''}}"
+                data-half="second" data-count="{{item.count}}" bindtap="selectReviewHalfWake"
+                disabled="{{dailyReview.saving}}">
+                {{item.shortLabel}}
+              </button>
+            </view>
+          </view>
+
           <view wx:if="{{dailyReview.rating}}" class="review-note-tags">
             <text wx:for="{{nightNoteTags}}" wx:key="*this" class="review-note-tag" data-tag="{{item}}" bindtap="toggleReviewNoteTag">+ {{item}}</text>
           </view>

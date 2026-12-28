@@ -430,12 +430,50 @@ exports.main = async event => {
         return { success: false, error: '请选择有效日期' }
       }
       const isNoteOnly = action === 'setNightRating' && Boolean(data.noteOnly)
+      const hasFirstHalf = data.firstHalfWakeCount !== undefined && data.firstHalfWakeCount !== null && data.firstHalfWakeCount !== ''
+      const hasSecondHalf = data.secondHalfWakeCount !== undefined && data.secondHalfWakeCount !== null && data.secondHalfWakeCount !== ''
+      const hasAnyHalf = hasFirstHalf || hasSecondHalf
       const hasWakeInput = data.wakeCount !== undefined && data.wakeCount !== null && data.wakeCount !== ''
       let wakeCount = null
+      let firstHalfWakeCount = null
+      let secondHalfWakeCount = null
       let rating = ''
       let ratingManual = false
 
-      if (hasWakeInput) {
+      if (isNoteOnly) {
+        if (typeof data.note !== 'string') return { success: false, error: '请提供备注内容' }
+        if (data.rating !== undefined && !NIGHT_RATINGS.includes(data.rating)) {
+          return { success: false, error: '请选择有效的夜间睡眠评级（优/良/差）' }
+        }
+      } else if (hasAnyHalf) {
+        if (!hasFirstHalf || !hasSecondHalf) {
+          return { success: false, error: '请同时填写前半夜与后半夜夜醒次数' }
+        }
+        firstHalfWakeCount = parseWakeCount(data.firstHalfWakeCount)
+        secondHalfWakeCount = parseWakeCount(data.secondHalfWakeCount)
+        if (firstHalfWakeCount === null || secondHalfWakeCount === null) {
+          return { success: false, error: `前半夜/后半夜夜醒次数需为 0–${MAX_NIGHT_WAKE_COUNT} 的整数` }
+        }
+        const halfSum = firstHalfWakeCount + secondHalfWakeCount
+        if (halfSum > MAX_NIGHT_WAKE_COUNT) {
+          return { success: false, error: `夜醒总次数不能超过 ${MAX_NIGHT_WAKE_COUNT} 次` }
+        }
+        if (hasWakeInput) {
+          const parsedWake = parseWakeCount(data.wakeCount)
+          if (parsedWake === null || parsedWake !== halfSum) {
+            return { success: false, error: '总夜醒次数与前/后半夜之和不一致' }
+          }
+        }
+        wakeCount = halfSum
+        const autoRating = ratingFromWakeCount(wakeCount)
+        if (data.ratingManual === true && NIGHT_RATINGS.includes(data.rating) && data.rating !== autoRating) {
+          rating = data.rating
+          ratingManual = true
+        } else {
+          rating = autoRating
+          ratingManual = false
+        }
+      } else if (hasWakeInput) {
         wakeCount = parseWakeCount(data.wakeCount)
         if (wakeCount === null) {
           return { success: false, error: `夜醒次数需为 0–${MAX_NIGHT_WAKE_COUNT} 的整数` }
@@ -447,11 +485,6 @@ exports.main = async event => {
         } else {
           rating = autoRating
           ratingManual = false
-        }
-      } else if (isNoteOnly) {
-        if (typeof data.note !== 'string') return { success: false, error: '请提供备注内容' }
-        if (data.rating !== undefined && !NIGHT_RATINGS.includes(data.rating)) {
-          return { success: false, error: '请选择有效的夜间睡眠评级（优/良/差）' }
         }
       } else {
         if (!NIGHT_RATINGS.includes(data.rating)) {
@@ -473,6 +506,8 @@ exports.main = async event => {
         rating,
         ratingManual,
         wakeCount,
+        firstHalfWakeCount,
+        secondHalfWakeCount,
         note: normalizeNote(data.note),
         updateBy: OPENID || '',
         updateTime: db.serverDate()
@@ -495,7 +530,13 @@ exports.main = async event => {
         } else {
           const patch = isNoteOnly
             ? { note: record.note }
-            : { rating: record.rating, ratingManual: record.ratingManual, wakeCount: record.wakeCount }
+            : {
+                rating: record.rating,
+                ratingManual: record.ratingManual,
+                wakeCount: record.wakeCount,
+                firstHalfWakeCount: record.firstHalfWakeCount,
+                secondHalfWakeCount: record.secondHalfWakeCount
+              }
           await db.collection(COLLECTION).doc(docId).update({
             data: { ...patch, updateBy: record.updateBy, updateTime: record.updateTime }
           })

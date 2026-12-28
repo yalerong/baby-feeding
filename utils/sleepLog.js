@@ -2,6 +2,11 @@ const dateUtil = require('./date.js')
 
 const MAX_SLEEP_MINUTES = 24 * 60
 const MAX_NIGHT_WAKE_COUNT = 30
+const HALF_NIGHT_BOUNDARY = '01:00'
+const FIRST_HALF_LABEL = '前半夜'
+const FIRST_HALF_RANGE = '入睡–01:00'
+const SECOND_HALF_LABEL = '后半夜'
+const SECOND_HALF_RANGE = '01:00–起床'
 
 const NIGHT_RATING_OPTIONS = [
   { value: 'good', label: '优', emoji: '🟢', color: '#38B764', desc: '夜醒 0–1 次' },
@@ -16,6 +21,14 @@ const NIGHT_WAKE_QUICK_OPTIONS = [
   { count: 3, label: '3次', rating: 'fair' },
   { count: 4, label: '4次', rating: 'poor' },
   { count: 5, label: '5次', rating: 'poor' }
+]
+
+const HALF_WAKE_QUICK_OPTIONS = [
+  { count: 0, label: '0次', shortLabel: '0' },
+  { count: 1, label: '1次', shortLabel: '1' },
+  { count: 2, label: '2次', shortLabel: '2' },
+  { count: 3, label: '3次', shortLabel: '3' },
+  { count: 4, label: '4+', shortLabel: '4+' }
 ]
 
 const NIGHT_NOTE_TAGS = ['自主接觉', '喝夜奶', '抱睡', '哭闹', '早醒']
@@ -39,6 +52,45 @@ function normalizeWakeCount(value) {
   return null
 }
 
+function normalizeHalfWakeCounts(firstValue, secondValue) {
+  const hasFirst = firstValue !== undefined && firstValue !== null && firstValue !== ''
+  const hasSecond = secondValue !== undefined && secondValue !== null && secondValue !== ''
+  if (!hasFirst && !hasSecond) {
+    return { valid: true, hasBreakdown: false, first: null, second: null, total: null }
+  }
+  if (!hasFirst || !hasSecond) {
+    return { valid: false, hasBreakdown: false, first: null, second: null, total: null }
+  }
+  const first = normalizeWakeCount(firstValue)
+  const second = normalizeWakeCount(secondValue)
+  if (first === null || second === null || first + second > MAX_NIGHT_WAKE_COUNT) {
+    return { valid: false, hasBreakdown: false, first: null, second: null, total: null }
+  }
+  return { valid: true, hasBreakdown: true, first, second, total: first + second }
+}
+
+function extractNightWakeMetrics(record) {
+  if (!record) {
+    return { wakeCount: null, firstHalfWakeCount: null, secondHalfWakeCount: null, hasHalfBreakdown: false }
+  }
+  const rawWake = normalizeWakeCount(record.wakeCount)
+  const halves = normalizeHalfWakeCounts(record.firstHalfWakeCount, record.secondHalfWakeCount)
+  if (halves.valid && halves.hasBreakdown && (rawWake === null || rawWake === halves.total)) {
+    return {
+      wakeCount: halves.total,
+      firstHalfWakeCount: halves.first,
+      secondHalfWakeCount: halves.second,
+      hasHalfBreakdown: true
+    }
+  }
+  return {
+    wakeCount: rawWake,
+    firstHalfWakeCount: null,
+    secondHalfWakeCount: null,
+    hasHalfBreakdown: false
+  }
+}
+
 function ratingFromWakeCount(wakeCount) {
   const count = normalizeWakeCount(wakeCount)
   if (count === null) return ''
@@ -60,7 +112,7 @@ function nextNightRating(rating) {
 function getEffectiveNightRating(record) {
   if (!record) return ''
   if (record.ratingManual && getNightRatingMeta(record.rating)) return record.rating
-  const wakeCount = normalizeWakeCount(record.wakeCount)
+  const { wakeCount } = extractNightWakeMetrics(record)
   if (wakeCount !== null) return ratingFromWakeCount(wakeCount)
   return getNightRatingMeta(record.rating) ? record.rating : ''
 }
@@ -81,6 +133,27 @@ function toggleNoteTag(note, tag) {
 function formatWakeCountText(wakeCount) {
   const count = normalizeWakeCount(wakeCount)
   return count !== null ? `夜醒 ${count} 次` : ''
+}
+
+function formatHalfWakeCompact(firstHalfWakeCount, secondHalfWakeCount) {
+  const halves = normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
+  return halves.valid && halves.hasBreakdown ? `前${halves.first}+后${halves.second}` : ''
+}
+
+function formatHalfWakeDetail(firstHalfWakeCount, secondHalfWakeCount) {
+  const halves = normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
+  if (!halves.valid || !halves.hasBreakdown) return ''
+  return `${FIRST_HALF_LABEL}(${FIRST_HALF_RANGE}) ${halves.first} 次 · ${SECOND_HALF_LABEL}(${SECOND_HALF_RANGE}) ${halves.second} 次`
+}
+
+function formatCalendarWakeShort(wakeCount, firstHalfWakeCount, secondHalfWakeCount, fallbackLabel = '') {
+  const halves = normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
+  const total = normalizeWakeCount(wakeCount)
+  if (halves.valid && halves.hasBreakdown && (total === null || total === halves.total)) {
+    return `${halves.first}+${halves.second}`
+  }
+  if (total !== null) return `${total}次`
+  return fallbackLabel || ''
 }
 
 function calcDurationMinutes(startDate, startTime, endDate, endTime) {
@@ -134,15 +207,20 @@ function getNightRatingForDate(records, date) {
   const rating = getEffectiveNightRating(match)
   const meta = getNightRatingMeta(rating)
   if (!meta) return null
-  const wakeCount = normalizeWakeCount(match.wakeCount)
-  const autoRating = wakeCount !== null ? ratingFromWakeCount(wakeCount) : ''
+  const metrics = extractNightWakeMetrics(match)
+  const autoRating = metrics.wakeCount !== null ? ratingFromWakeCount(metrics.wakeCount) : ''
   const ratingManual = Boolean(match.ratingManual && autoRating && rating !== autoRating)
   return {
     ...match,
     rating,
     ratingManual,
-    wakeCount,
-    wakeCountText: formatWakeCountText(wakeCount),
+    wakeCount: metrics.wakeCount,
+    firstHalfWakeCount: metrics.firstHalfWakeCount,
+    secondHalfWakeCount: metrics.secondHalfWakeCount,
+    hasHalfBreakdown: metrics.hasHalfBreakdown,
+    wakeCountText: formatWakeCountText(metrics.wakeCount),
+    halfWakeCompactText: formatHalfWakeCompact(metrics.firstHalfWakeCount, metrics.secondHalfWakeCount),
+    halfWakeDetailText: formatHalfWakeDetail(metrics.firstHalfWakeCount, metrics.secondHalfWakeCount),
     ratingLabel: meta.label,
     ratingEmoji: meta.emoji,
     ratingColor: meta.color,
@@ -211,6 +289,7 @@ function summarizeSleepForDate(records, date) {
       : (nightRating.wakeCount !== null
         ? `${nightRating.ratingEmoji} ${nightRating.ratingLabel} · ${nightRating.wakeCount}次`
         : `${nightRating.ratingEmoji} ${nightRating.ratingLabel}`),
+    nightBreakdownText: nightRating && nightRating.halfWakeCompactText ? nightRating.halfWakeCompactText : '',
     items: dayRecords
   }
 }
@@ -220,8 +299,21 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
   const startDate = dateUtil.addDays(today, -(safeDays - 1))
   const scoped = (records || []).filter(r => r && !r.ongoing && r.startDate && r.startDate >= startDate && r.startDate <= today)
 
-  const ratings = { good: 0, fair: 0, poor: 0, total: 0, wakeCountNights: 0, avgWakeCount: null, poorNotes: [] }
+  const ratings = {
+    good: 0,
+    fair: 0,
+    poor: 0,
+    total: 0,
+    wakeCountNights: 0,
+    avgWakeCount: null,
+    halfWakeNights: 0,
+    avgFirstHalfWake: null,
+    avgSecondHalfWake: null,
+    poorNotes: []
+  }
   let wakeCountTotal = 0
+  let firstHalfTotal = 0
+  let secondHalfTotal = 0
   const seenNightDates = new Set()
   const napByDay = new Map()
   scoped.forEach(r => {
@@ -232,10 +324,15 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
         seenNightDates.add(r.startDate)
         ratings[rating] += 1
         ratings.total += 1
-        const wakeCount = normalizeWakeCount(r.wakeCount)
-        if (wakeCount !== null) {
+        const metrics = extractNightWakeMetrics(r)
+        if (metrics.wakeCount !== null) {
           ratings.wakeCountNights += 1
-          wakeCountTotal += wakeCount
+          wakeCountTotal += metrics.wakeCount
+        }
+        if (metrics.hasHalfBreakdown) {
+          ratings.halfWakeNights += 1
+          firstHalfTotal += metrics.firstHalfWakeCount
+          secondHalfTotal += metrics.secondHalfWakeCount
         }
         if (rating === 'poor' && r.note) {
           ratings.poorNotes.push(`${r.startDate.slice(5)}：${r.note}`)
@@ -255,6 +352,10 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
   })
   if (ratings.wakeCountNights > 0) {
     ratings.avgWakeCount = Number((wakeCountTotal / ratings.wakeCountNights).toFixed(1))
+  }
+  if (ratings.halfWakeNights > 0) {
+    ratings.avgFirstHalfWake = Number((firstHalfTotal / ratings.halfWakeNights).toFixed(1))
+    ratings.avgSecondHalfWake = Number((secondHalfTotal / ratings.halfWakeNights).toFixed(1))
   }
 
   const napDays = napByDay.size
@@ -335,8 +436,8 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
       const rating = getEffectiveNightRating(r)
       const meta = getNightRatingMeta(rating)
       if (!meta) return
-      const wakeCount = normalizeWakeCount(r.wakeCount)
-      const autoRating = wakeCount !== null ? ratingFromWakeCount(wakeCount) : ''
+      const metrics = extractNightWakeMetrics(r)
+      const autoRating = metrics.wakeCount !== null ? ratingFromWakeCount(metrics.wakeCount) : ''
       const ratingManual = Boolean(r.ratingManual && autoRating && rating !== autoRating)
       nightByDate.set(r.startDate, {
         date: r.startDate,
@@ -345,9 +446,19 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
         ratingLabel: meta.label,
         ratingEmoji: meta.emoji,
         ratingColor: meta.color,
-        wakeCount,
-        wakeCountText: formatWakeCountText(wakeCount),
-        wakeShortText: wakeCount !== null ? `${wakeCount}次` : meta.label,
+        wakeCount: metrics.wakeCount,
+        firstHalfWakeCount: metrics.firstHalfWakeCount,
+        secondHalfWakeCount: metrics.secondHalfWakeCount,
+        hasHalfBreakdown: metrics.hasHalfBreakdown,
+        wakeCountText: formatWakeCountText(metrics.wakeCount),
+        halfWakeCompactText: formatHalfWakeCompact(metrics.firstHalfWakeCount, metrics.secondHalfWakeCount),
+        halfWakeDetailText: formatHalfWakeDetail(metrics.firstHalfWakeCount, metrics.secondHalfWakeCount),
+        wakeShortText: formatCalendarWakeShort(
+          metrics.wakeCount,
+          metrics.firstHalfWakeCount,
+          metrics.secondHalfWakeCount,
+          meta.label
+        ),
         note: r.note || ''
       })
       return
@@ -384,7 +495,12 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
       ratingManual: night ? night.ratingManual : false,
       ratingLabel: night ? night.ratingLabel : '',
       wakeCount: night ? night.wakeCount : null,
+      firstHalfWakeCount: night ? night.firstHalfWakeCount : null,
+      secondHalfWakeCount: night ? night.secondHalfWakeCount : null,
+      hasHalfBreakdown: night ? night.hasHalfBreakdown : false,
       wakeCountText: night ? night.wakeCountText : '',
+      halfWakeCompactText: night ? night.halfWakeCompactText : '',
+      halfWakeDetailText: night ? night.halfWakeDetailText : '',
       wakeShortText: night ? night.wakeShortText : '',
       note: night ? night.note : '',
       napCount: nap ? nap.count : 0,
@@ -398,6 +514,9 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
   let poorCount = 0
   let wakeCountNights = 0
   let wakeCountTotal = 0
+  let halfWakeNights = 0
+  let firstHalfWakeTotal = 0
+  let secondHalfWakeTotal = 0
   const nightItems = []
 
   nightByDate.forEach(night => {
@@ -407,6 +526,11 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
     if (night.wakeCount !== null) {
       wakeCountNights += 1
       wakeCountTotal += night.wakeCount
+    }
+    if (night.hasHalfBreakdown) {
+      halfWakeNights += 1
+      firstHalfWakeTotal += night.firstHalfWakeCount
+      secondHalfWakeTotal += night.secondHalfWakeCount
     }
     const nap = napByDate.get(night.date)
     nightItems.push({
@@ -419,6 +543,9 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
   nightItems.sort((a, b) => b.date.localeCompare(a.date))
 
   const recordedNights = goodCount + fairCount + poorCount
+  const halfWakeSum = firstHalfWakeTotal + secondHalfWakeTotal
+  const firstHalfPct = halfWakeSum > 0 ? Math.round((firstHalfWakeTotal / halfWakeSum) * 100) : 0
+  const secondHalfPct = halfWakeSum > 0 ? 100 - firstHalfPct : 0
   const napDays = napByDate.size
   let napCountTotal = 0
   let napMinutesTotal = 0
@@ -445,6 +572,13 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
       poorPct: recordedNights > 0 ? Math.round((poorCount / recordedNights) * 100) : 0,
       wakeCountNights,
       avgWakeCount: wakeCountNights > 0 ? Number((wakeCountTotal / wakeCountNights).toFixed(1)) : null,
+      halfWakeNights,
+      firstHalfWakeTotal,
+      secondHalfWakeTotal,
+      avgFirstHalfWake: halfWakeNights > 0 ? Number((firstHalfWakeTotal / halfWakeNights).toFixed(1)) : null,
+      avgSecondHalfWake: halfWakeNights > 0 ? Number((secondHalfWakeTotal / halfWakeNights).toFixed(1)) : null,
+      firstHalfPct,
+      secondHalfPct,
       napDays,
       napCountTotal,
       avgNapMinutes,
@@ -461,7 +595,20 @@ function summarizeSleepTrend(records, todayStr = dateUtil.todayStr()) {
 
   const summarizeWindow = (start, end) => {
     const seen = new Set()
-    const out = { total: 0, good: 0, fair: 0, poor: 0, wakeNights: 0, wakeTotal: 0, avgWake: null }
+    const out = {
+      total: 0,
+      good: 0,
+      fair: 0,
+      poor: 0,
+      wakeNights: 0,
+      wakeTotal: 0,
+      avgWake: null,
+      halfWakeNights: 0,
+      firstHalfTotal: 0,
+      secondHalfTotal: 0,
+      avgFirstHalf: null,
+      avgSecondHalf: null
+    }
     ;(records || []).forEach(r => {
       if (!isNightRatingRecord(r) || r.ongoing || !r.startDate) return
       if (r.startDate < start || r.startDate > end || seen.has(r.startDate)) return
@@ -470,14 +617,23 @@ function summarizeSleepTrend(records, todayStr = dateUtil.todayStr()) {
       seen.add(r.startDate)
       out.total += 1
       out[rating] += 1
-      const wake = normalizeWakeCount(r.wakeCount)
-      if (wake !== null) {
+      const metrics = extractNightWakeMetrics(r)
+      if (metrics.wakeCount !== null) {
         out.wakeNights += 1
-        out.wakeTotal += wake
+        out.wakeTotal += metrics.wakeCount
+      }
+      if (metrics.hasHalfBreakdown) {
+        out.halfWakeNights += 1
+        out.firstHalfTotal += metrics.firstHalfWakeCount
+        out.secondHalfTotal += metrics.secondHalfWakeCount
       }
     })
     if (out.wakeNights > 0) {
       out.avgWake = Number((out.wakeTotal / out.wakeNights).toFixed(1))
+    }
+    if (out.halfWakeNights > 0) {
+      out.avgFirstHalf = Number((out.firstHalfTotal / out.halfWakeNights).toFixed(1))
+      out.avgSecondHalf = Number((out.secondHalfTotal / out.halfWakeNights).toFixed(1))
     }
     return out
   }
@@ -485,13 +641,16 @@ function summarizeSleepTrend(records, todayStr = dateUtil.todayStr()) {
   const recent7 = summarizeWindow(recentStart, recentEnd)
   const prev7 = summarizeWindow(prevStart, prevEnd)
   if (recent7.total === 0) {
-    return { visible: false, recent7, prev7, deltaWake: null, tone: 'neutral', title: '', subtitle: '' }
+    return { visible: false, recent7, prev7, deltaWake: null, tone: 'neutral', title: '', subtitle: '', halfSummary: '' }
   }
 
   let deltaWake = null
   let tone = 'neutral'
   let title = ''
-  let subtitle = `近 7 晚：优 ${recent7.good} · 良 ${recent7.fair} · 差 ${recent7.poor}`
+  const subtitle = `近 7 晚：优 ${recent7.good} · 良 ${recent7.fair} · 差 ${recent7.poor}`
+  const halfSummary = recent7.halfWakeNights > 0
+    ? `前半夜均 ${recent7.avgFirstHalf} 次 · 后半夜均 ${recent7.avgSecondHalf} 次（${HALF_NIGHT_BOUNDARY} 分界，${recent7.halfWakeNights}晚）`
+    : ''
 
   if (recent7.avgWake !== null && prev7.avgWake !== null) {
     deltaWake = Number((recent7.avgWake - prev7.avgWake).toFixed(1))
@@ -523,24 +682,36 @@ function summarizeSleepTrend(records, todayStr = dateUtil.todayStr()) {
     deltaWake,
     tone,
     title,
-    subtitle
+    subtitle,
+    halfSummary
   }
 }
 
 module.exports = {
   MAX_SLEEP_MINUTES,
   MAX_NIGHT_WAKE_COUNT,
+  HALF_NIGHT_BOUNDARY,
+  FIRST_HALF_LABEL,
+  FIRST_HALF_RANGE,
+  SECOND_HALF_LABEL,
+  SECOND_HALF_RANGE,
   NIGHT_RATING_OPTIONS,
   NIGHT_WAKE_QUICK_OPTIONS,
+  HALF_WAKE_QUICK_OPTIONS,
   NIGHT_NOTE_TAGS,
   WEEKDAY_LABELS,
   isNightRatingRecord,
   normalizeWakeCount,
+  normalizeHalfWakeCounts,
+  extractNightWakeMetrics,
   ratingFromWakeCount,
   nextNightRating,
   toggleNoteTag,
   getEffectiveNightRating,
   formatWakeCountText,
+  formatHalfWakeCompact,
+  formatHalfWakeDetail,
+  formatCalendarWakeShort,
   getNightRatingMeta,
   getNightRatingForDate,
   calcDurationMinutes,
