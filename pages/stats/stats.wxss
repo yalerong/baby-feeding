@@ -456,6 +456,13 @@
   color: #6B778F;
 }
 
+.sleep-trend-half {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #4D6291;
+  font-weight: 500;
+}
+
 .sleep-calendar-card {
   padding: 24rpx 20rpx 22rpx;
 }
@@ -629,12 +636,13 @@
 .cal-detail-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4rpx;
-  padding: 2rpx 8rpx;
+  gap: 3rpx;
+  padding: 2rpx 6rpx;
   border-radius: 999rpx;
   font-size: 18rpx;
   font-weight: 600;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .cal-detail-dot {
@@ -779,6 +787,11 @@
   line-height: 1.45;
 }
 
+.cal-detail-meta.half-link {
+  color: #465B88;
+  font-weight: 500;
+}
+
 .cal-detail-meta.feeding-link {
   color: #3E7254;
 }
@@ -875,6 +888,48 @@
   color: #465B88;
 }
 
+.sleep-half-box {
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx dashed #E6EAF4;
+}
+
+.sleep-first-half-text {
+  color: #5E74A8;
+}
+
+.sleep-second-half-text {
+  color: #D07A3A;
+}
+
+.sleep-half-bar {
+  display: flex;
+  height: 14rpx;
+  border-radius: 999rpx;
+  overflow: hidden;
+  background: #F0F2F5;
+  gap: 3rpx;
+  margin-top: 14rpx;
+}
+
+.sleep-half-seg {
+  height: 100%;
+}
+
+.sleep-half-seg.seg-first {
+  background: #6D84BA;
+}
+
+.sleep-half-seg.seg-second {
+  background: #E29252;
+}
+
+.sleep-half-sub {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: #7D879A;
+}
+
 .sleep-ratio-bar {
   display: flex;
   height: 18rpx;
@@ -943,6 +998,15 @@
 .sleep-day-wake {
   font-size: 24rpx;
   color: #666;
+}
+
+.sleep-day-half {
+  font-size: 21rpx;
+  color: #4B6092;
+  background: #EEF2FA;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  font-weight: 500;
 }
 
 .sleep-day-note {

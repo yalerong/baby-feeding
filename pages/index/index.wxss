@@ -280,10 +280,76 @@
   background: #EE5D52;
 }
 
-.review-sleep-rule {
+.review-sleep-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
   margin-top: 8rpx;
+}
+
+.review-sleep-rule {
   font-size: 21rpx;
   color: #826E9F;
+  flex: 1;
+  min-width: 0;
+}
+
+.review-whole-btn,
+.review-whole-btn[disabled] {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 18rpx;
+  height: 52rpx;
+  line-height: 50rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #267346;
+  border: 2rpx solid #BBE4C9;
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.review-whole-btn::after {
+  border: none;
+}
+
+.review-whole-btn.selected {
+  background: #38B764;
+  border-color: #38B764;
+  color: #fff;
+}
+
+.review-half-block {
+  margin-top: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.review-half-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+  margin-bottom: 10rpx;
+}
+
+.review-half-label-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
+}
+
+.review-half-label {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #5C467B;
+}
+
+.review-half-range {
+  font-size: 20rpx;
+  color: #8E7BA8;
 }
 
 .review-sleep-link {
@@ -295,7 +361,6 @@
 .review-wakes {
   display: flex;
   gap: 10rpx;
-  margin-top: 12rpx;
 }
 
 .review-wake,
@@ -304,12 +369,12 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  height: 68rpx;
-  line-height: 68rpx;
-  border-radius: 14rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  border-radius: 12rpx;
   background: #fff;
   color: #55486A;
-  font-size: 26rpx;
+  font-size: 25rpx;
   font-weight: 500;
   border: 2rpx solid #E5DBEF;
 }
@@ -318,58 +383,29 @@
   border: none;
 }
 
-.review-wake.wake-good.selected {
-  background: #38B764;
-  border-color: #38B764;
+.review-wake.selected {
+  background: #7A5CA0;
+  border-color: #7A5CA0;
   color: #fff;
   font-weight: 600;
-}
-
-.review-wake.wake-fair.selected {
-  background: #F5B427;
-  border-color: #F5B427;
-  color: #fff;
-  font-weight: 600;
-}
-
-.review-wake.wake-poor.selected {
-  background: #EE5D52;
-  border-color: #EE5D52;
-  color: #fff;
-  font-weight: 600;
-}
-
-.review-wake-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 12rpx;
-  background: rgba(255, 255, 255, 0.85);
-}
-
-.review-stepper-label {
-  font-size: 24rpx;
-  color: #69508D;
 }
 
 .review-stepper-controls {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 10rpx;
 }
 
 .review-step-btn {
   margin: 0;
   padding: 0;
-  width: 52rpx;
-  height: 52rpx;
-  line-height: 50rpx;
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 42rpx;
   border-radius: 50%;
   background: #EFE7F8;
   color: #69508D;
-  font-size: 32rpx;
+  font-size: 28rpx;
   font-weight: 600;
 }
 
@@ -378,11 +414,11 @@
 }
 
 .review-step-val {
-  min-width: 72rpx;
+  min-width: 56rpx;
   text-align: center;
-  font-size: 26rpx;
+  font-size: 23rpx;
   font-weight: 600;
-  color: #C23B2B;
+  color: #69508D;
 }
 
 .review-note-tags {

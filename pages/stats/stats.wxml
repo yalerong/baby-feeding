@@ -177,6 +177,7 @@
     <view wx:if="{{sleepTrend.visible}}" class="card sleep-trend-card trend-{{sleepTrend.tone}}">
       <view class="sleep-trend-title">{{sleepTrend.title}}</view>
       <view class="sleep-trend-sub">{{sleepTrend.subtitle}}</view>
+      <view wx:if="{{sleepTrend.halfSummary}}" class="sleep-trend-half">🌙 {{sleepTrend.halfSummary}}</view>
     </view>
 
     <!-- 睡眠红黄绿月历卡 -->
@@ -196,7 +197,7 @@
       </view>
 
       <view class="cal-hint-row">
-        <text class="cal-hint-text">日期按起床当天计（如 25 日 = 24 日晚）</text>
+        <text class="cal-hint-text">{{sleepShowDetail ? '详细显示：前半夜+后半夜（01:00 分界）' : '日期按起床当天计（如 25 日 = 24 日晚）'}}</text>
         <text wx:if="{{sleepLoading}}" class="cal-loading-text">同步中…</text>
       </view>
 
@@ -260,6 +261,7 @@
           </view>
           <text class="cal-detail-action" data-date="{{selectedSleepDay.date}}" bindtap="goSleepForDate">{{selectedSleepDay.rating ? '修改 ›' : '补记 ›'}}</text>
         </view>
+        <view class="cal-detail-meta half-link" wx:if="{{selectedSleepDay.halfWakeDetailText}}">🌙 {{selectedSleepDay.halfWakeDetailText}}</view>
         <view class="cal-detail-meta" wx:if="{{selectedSleepDay.note}}">📝 {{selectedSleepDay.note}}</view>
         <view class="cal-detail-meta" wx:if="{{selectedSleepDay.napCount > 0}}">☀️ 当日小睡 {{selectedSleepDay.napCount}} 次{{selectedSleepDay.napText ? ' · ' + selectedSleepDay.napText : ''}}</view>
         <view class="cal-detail-meta feeding-link" wx:if="{{selectedSleepDay.prevDayFeedingText}}">🍼 {{selectedSleepDay.prevDayFeedingText}}</view>
@@ -304,8 +306,8 @@
         </view>
       </block>
 
-      <view class="avg-box" wx:if="{{sleepSummary.avgWakeCount !== null || sleepSummary.napDays > 0}}">
-        <view class="avg-row">
+      <view class="avg-box" wx:if="{{sleepSummary.avgWakeCount !== null || sleepSummary.halfWakeNights > 0 || sleepSummary.napDays > 0}}">
+        <view class="avg-row" wx:if="{{sleepSummary.avgWakeCount !== null || sleepSummary.napDays > 0}}">
           <view class="avg-item" wx:if="{{sleepSummary.avgWakeCount !== null}}">
             <text class="avg-num sleep-wake-text">{{sleepSummary.avgWakeCount}}</text>
             <text class="avg-label">平均夜醒 次/晚（{{sleepSummary.wakeCountNights}}晚）</text>
@@ -314,6 +316,26 @@
             <text class="avg-num">{{sleepSummary.avgNapText}}</text>
             <text class="avg-label">白天小睡 日均（{{sleepSummary.napDays}}天）</text>
           </view>
+        </view>
+        <view class="sleep-half-box" wx:if="{{sleepSummary.halfWakeNights > 0}}">
+          <view class="avg-row">
+            <view class="avg-item">
+              <text class="avg-num sleep-first-half-text">{{sleepSummary.avgFirstHalfWake}}</text>
+              <text class="avg-label">前半夜均醒（入睡–01:00）</text>
+            </view>
+            <view class="avg-item">
+              <text class="avg-num sleep-second-half-text">{{sleepSummary.avgSecondHalfWake}}</text>
+              <text class="avg-label">后半夜均醒（01:00–起床）</text>
+            </view>
+          </view>
+          <block wx:if="{{sleepSummary.firstHalfWakeTotal + sleepSummary.secondHalfWakeTotal > 0}}">
+            <view class="sleep-half-bar">
+              <view wx:if="{{sleepSummary.firstHalfWakeTotal > 0}}" class="sleep-half-seg seg-first" style="flex: {{sleepSummary.firstHalfWakeTotal}};"></view>
+              <view wx:if="{{sleepSummary.secondHalfWakeTotal > 0}}" class="sleep-half-seg seg-second" style="flex: {{sleepSummary.secondHalfWakeTotal}};"></view>
+            </view>
+            <view class="sleep-half-sub">前半夜占比 {{sleepSummary.firstHalfPct}}% · 后半夜占比 {{sleepSummary.secondHalfPct}}%（已细分 {{sleepSummary.halfWakeNights}} 晚）</view>
+          </block>
+          <view wx:else class="sleep-half-sub">已细分 {{sleepSummary.halfWakeNights}} 晚均为整觉（0 次夜醒）</view>
         </view>
       </view>
     </view>
@@ -329,6 +351,7 @@
               <text class="sleep-day-date">{{item.shortDate}}</text>
               <text class="sleep-grade-chip chip-{{item.rating}}">{{item.ratingLabel}}{{item.ratingManual ? '(手动)' : ''}}</text>
               <text class="sleep-day-wake">{{item.wakeCountText || '旧评级'}}</text>
+              <text wx:if="{{item.halfWakeCompactText}}" class="sleep-day-half">{{item.halfWakeCompactText}}</text>
             </view>
             <view class="sleep-day-note" wx:if="{{item.note}}">{{item.note}}</view>
             <view class="sleep-day-nap" wx:if="{{item.napCount > 0}}">☀️ 小睡 {{item.napCount}} 次{{item.napText ? ' · ' + item.napText : ''}}</view>

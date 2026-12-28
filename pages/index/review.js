@@ -1,7 +1,20 @@
 // 首页「昨日记录审查 + 昨晚睡眠评级」子模块（无模块级可变状态，由 index.js 注入依赖）
 
 function emptyDailyReview() {
-  return { visible: false, date: '', feedingCount: 0, totalMilk: 0, closePairCount: 0, wakeCount: null, rating: '', ratingLabel: '', ratingManual: false }
+  return {
+    visible: false,
+    date: '',
+    feedingCount: 0,
+    totalMilk: 0,
+    closePairCount: 0,
+    wakeCount: null,
+    firstHalfWakeCount: null,
+    secondHalfWakeCount: null,
+    halfWakeCompactText: '',
+    rating: '',
+    ratingLabel: '',
+    ratingManual: false
+  }
 }
 
 function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReviewError, sleepLog }) {
@@ -65,8 +78,8 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       const review = feedingAudit.buildDailyReview(records)
       const previous = this.data.dailyReview
       const draft = previous.date === date && !previous.saved ? previous : {}
-      const draftWake = sleepLog.normalizeWakeCount(draft.wakeCount)
-      const draftAuto = draftWake !== null ? sleepLog.ratingFromWakeCount(draftWake) : ''
+      const draftMetrics = sleepLog.extractNightWakeMetrics(draft)
+      const draftAuto = draftMetrics.wakeCount !== null ? sleepLog.ratingFromWakeCount(draftMetrics.wakeCount) : ''
       const draftManual = Boolean(draft.ratingManual && draftAuto && draft.rating && draft.rating !== draftAuto)
       const draftRating = draftManual ? draft.rating : (draftAuto || draft.rating || '')
       const draftMeta = sleepLog.getNightRatingMeta(draftRating)
@@ -77,7 +90,10 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
           feedingCount: review.feedingCount,
           totalMilk: review.totalMilk,
           closePairCount: review.closePairs.length,
-          wakeCount: draftWake,
+          wakeCount: draftMetrics.wakeCount,
+          firstHalfWakeCount: draftMetrics.firstHalfWakeCount,
+          secondHalfWakeCount: draftMetrics.secondHalfWakeCount,
+          halfWakeCompactText: sleepLog.formatHalfWakeCompact(draftMetrics.firstHalfWakeCount, draftMetrics.secondHalfWakeCount),
           rating: draftRating,
           ratingLabel: draftMeta ? draftMeta.label : '',
           ratingManual: draftManual,
@@ -112,6 +128,9 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
             loadFailed: false,
             saved: !!night,
             wakeCount: night ? night.wakeCount : latest.wakeCount,
+            firstHalfWakeCount: night ? night.firstHalfWakeCount : latest.firstHalfWakeCount,
+            secondHalfWakeCount: night ? night.secondHalfWakeCount : latest.secondHalfWakeCount,
+            halfWakeCompactText: night ? (night.halfWakeCompactText || '') : (latest.halfWakeCompactText || ''),
             rating: night ? night.rating : latest.rating,
             ratingLabel: night ? night.ratingLabel : (latest.ratingLabel || ''),
             ratingManual: night ? Boolean(night.ratingManual) : Boolean(latest.ratingManual),
@@ -123,16 +142,19 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       }
     },
 
-    selectReviewWakeCount(e) {
-      const wakeCount = sleepLog.normalizeWakeCount(e.currentTarget.dataset.count)
+    applyReviewHalfWakes(firstHalfWakeCount, secondHalfWakeCount) {
       const review = this.data.dailyReview
-      if (review.saved || review.loading || review.saving || wakeCount === null) return
-      const rating = sleepLog.ratingFromWakeCount(wakeCount)
+      const halves = sleepLog.normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
+      if (!halves.valid || !halves.hasBreakdown) return
+      const rating = sleepLog.ratingFromWakeCount(halves.total)
       const meta = sleepLog.getNightRatingMeta(rating)
       this.setData({
         dailyReview: {
           ...review,
-          wakeCount,
+          firstHalfWakeCount: halves.first,
+          secondHalfWakeCount: halves.second,
+          wakeCount: halves.total,
+          halfWakeCompactText: sleepLog.formatHalfWakeCompact(halves.first, halves.second),
           rating,
           ratingLabel: meta ? meta.label : '',
           ratingManual: false
@@ -140,24 +162,52 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       })
     },
 
-    stepReviewWakeCount(e) {
+    selectReviewWholeNight() {
       const review = this.data.dailyReview
       if (review.saved || review.loading || review.saving) return
-      const delta = Number(e.currentTarget.dataset.delta) || 0
-      if (!delta) return
-      const base = sleepLog.normalizeWakeCount(review.wakeCount)
-      const next = Math.max(0, Math.min(sleepLog.MAX_NIGHT_WAKE_COUNT, (base !== null ? base : 5) + delta))
-      const rating = sleepLog.ratingFromWakeCount(next)
-      const meta = sleepLog.getNightRatingMeta(rating)
-      this.setData({
-        dailyReview: {
-          ...review,
-          wakeCount: next,
-          rating,
-          ratingLabel: meta ? meta.label : '',
-          ratingManual: false
-        }
-      })
+      this.applyReviewHalfWakes(0, 0)
+    },
+
+    selectReviewHalfWake(e) {
+      const review = this.data.dailyReview
+      if (review.saved || review.loading || review.saving) return
+      const half = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.half
+      const count = sleepLog.normalizeWakeCount(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.count)
+      if ((half !== 'first' && half !== 'second') || count === null) return
+      const curFirst = sleepLog.normalizeWakeCount(review.firstHalfWakeCount)
+      const curSecond = sleepLog.normalizeWakeCount(review.secondHalfWakeCount)
+      if (half === 'first') {
+        const other = curSecond !== null ? curSecond : 0
+        this.applyReviewHalfWakes(Math.min(count, sleepLog.MAX_NIGHT_WAKE_COUNT - other), other)
+      } else {
+        const other = curFirst !== null ? curFirst : 0
+        this.applyReviewHalfWakes(other, Math.min(count, sleepLog.MAX_NIGHT_WAKE_COUNT - other))
+      }
+    },
+
+    stepReviewHalfWake(e) {
+      const review = this.data.dailyReview
+      if (review.saved || review.loading || review.saving) return
+      const half = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.half
+      const delta = Number(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.delta) || 0
+      if ((half !== 'first' && half !== 'second') || !delta) return
+      const curFirst = sleepLog.normalizeWakeCount(review.firstHalfWakeCount)
+      const curSecond = sleepLog.normalizeWakeCount(review.secondHalfWakeCount)
+      if (half === 'first') {
+        if (delta < 0 && (curFirst === null || curFirst <= 0)) return
+        const other = curSecond !== null ? curSecond : 0
+        const base = curFirst !== null ? curFirst : (delta > 0 ? 4 : 0)
+        if (delta > 0 && base + other >= sleepLog.MAX_NIGHT_WAKE_COUNT) return
+        const next = Math.max(0, Math.min(sleepLog.MAX_NIGHT_WAKE_COUNT - other, base + delta))
+        this.applyReviewHalfWakes(next, other)
+      } else {
+        if (delta < 0 && (curSecond === null || curSecond <= 0)) return
+        const other = curFirst !== null ? curFirst : 0
+        const base = curSecond !== null ? curSecond : (delta > 0 ? 4 : 0)
+        if (delta > 0 && base + other >= sleepLog.MAX_NIGHT_WAKE_COUNT) return
+        const next = Math.max(0, Math.min(sleepLog.MAX_NIGHT_WAKE_COUNT - other, base + delta))
+        this.applyReviewHalfWakes(other, next)
+      }
     },
 
     cycleReviewRating() {
@@ -227,13 +277,20 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       try {
         if (savingSleep) {
           const note = review.note.trim()
-          const wakeCount = sleepLog.normalizeWakeCount(review.wakeCount)
+          const halves = sleepLog.normalizeHalfWakeCounts(review.firstHalfWakeCount, review.secondHalfWakeCount)
+          const wakeCount = halves.valid && halves.hasBreakdown
+            ? halves.total
+            : sleepLog.normalizeWakeCount(review.wakeCount)
           const autoRating = wakeCount !== null ? sleepLog.ratingFromWakeCount(wakeCount) : ''
           const ratingManual = Boolean(review.ratingManual && autoRating && review.rating && review.rating !== autoRating)
           const payload = {
             date: todayDate,
             rating: ratingManual ? review.rating : (autoRating || review.rating),
             ...(wakeCount !== null ? { wakeCount } : {}),
+            ...(halves.valid && halves.hasBreakdown ? {
+              firstHalfWakeCount: halves.first,
+              secondHalfWakeCount: halves.second
+            } : {}),
             ...(ratingManual ? { ratingManual: true } : {}),
             note
           }
@@ -248,14 +305,17 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
           if (existing) {
             const existingRating = sleepLog.getEffectiveNightRating(existing) || existing.rating || ''
             const existingMeta = sleepLog.getNightRatingMeta(existingRating)
-            const existingWake = sleepLog.normalizeWakeCount(existing.wakeCount)
-            const existingAuto = existingWake !== null ? sleepLog.ratingFromWakeCount(existingWake) : ''
+            const existingMetrics = sleepLog.extractNightWakeMetrics(existing)
+            const existingAuto = existingMetrics.wakeCount !== null ? sleepLog.ratingFromWakeCount(existingMetrics.wakeCount) : ''
             this.setData({
               dailyReview: {
                 ...review,
                 saving: false,
                 saved: true,
-                wakeCount: existingWake,
+                wakeCount: existingMetrics.wakeCount,
+                firstHalfWakeCount: existingMetrics.firstHalfWakeCount,
+                secondHalfWakeCount: existingMetrics.secondHalfWakeCount,
+                halfWakeCompactText: sleepLog.formatHalfWakeCompact(existingMetrics.firstHalfWakeCount, existingMetrics.secondHalfWakeCount),
                 rating: existingRating,
                 ratingLabel: existingMeta ? existingMeta.label : '',
                 ratingManual: Boolean(existing.ratingManual && existingAuto && existingRating !== existingAuto),

@@ -454,23 +454,100 @@
   opacity: 0.88;
 }
 
+.whole-night-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 22rpx;
+  border-radius: 16rpx;
+  margin-bottom: 14rpx;
+  background: rgba(255, 255, 255, 0.94);
+  border: 2rpx solid #C4E6D0;
+}
+
+.whole-night-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #246F43;
+}
+
+.whole-night-sub {
+  font-size: 22rpx;
+  color: #6B8B77;
+}
+
+.whole-night-btn.active {
+  background: #38B764;
+  border-color: #38B764;
+}
+
+.whole-night-btn.active .whole-night-title,
+.whole-night-btn.active .whole-night-sub {
+  color: #fff;
+}
+
+.half-wake-card {
+  padding: 16rpx;
+  border-radius: 16rpx;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1rpx solid #DCE3F3;
+  margin-bottom: 14rpx;
+}
+
+.half-wake-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.half-wake-label-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10rpx;
+}
+
+.half-wake-title {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #31436B;
+}
+
+.half-wake-range {
+  font-size: 22rpx;
+  color: #7988A8;
+}
+
+.half-stepper {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.half-step-val {
+  min-width: 60rpx;
+  text-align: center;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #364B78;
+}
+
 .wake-grid {
   display: flex;
   gap: 10rpx;
-  margin-bottom: 16rpx;
 }
 
 .wake-pill {
   flex: 1;
   min-width: 0;
-  background: rgba(255, 255, 255, 0.94);
+  background: #fff;
   border: 2rpx solid #DCE2F2;
-  border-radius: 16rpx;
-  padding: 16rpx 4rpx 12rpx;
+  border-radius: 14rpx;
+  padding: 12rpx 4rpx;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8rpx;
+  justify-content: center;
 }
 
 .wake-pill-num {
@@ -479,111 +556,29 @@
   color: #364156;
 }
 
-.wake-pill-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-}
-
-.wake-pill.wake-good .wake-pill-dot {
-  background: #38B764;
-}
-
-.wake-pill.wake-fair .wake-pill-dot {
-  background: #F5B427;
-}
-
-.wake-pill.wake-poor .wake-pill-dot {
-  background: #EE5D52;
-}
-
-.wake-pill.wake-good.active {
-  background: #38B764;
-  border-color: #38B764;
-}
-
-.wake-pill.wake-fair.active {
-  background: #F5B427;
-  border-color: #F5B427;
-}
-
-.wake-pill.wake-poor.active {
-  background: #EE5D52;
-  border-color: #EE5D52;
+.wake-pill.active {
+  background: #5B73A8;
+  border-color: #5B73A8;
 }
 
 .wake-pill.active .wake-pill-num {
   color: #fff;
 }
 
-.wake-pill.active .wake-pill-dot {
-  background: rgba(255, 255, 255, 0.92);
-}
-
-.wake-custom-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-  margin-bottom: 16rpx;
-  padding: 12rpx 16rpx;
-  border-radius: 14rpx;
-  background: rgba(255, 255, 255, 0.78);
-}
-
-.wake-custom-label {
-  font-size: 24rpx;
-  color: #546487;
-  flex-shrink: 0;
-}
-
-.wake-custom-controls {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-}
-
 .wake-step-btn {
-  width: 56rpx;
-  height: 56rpx;
-  line-height: 54rpx;
+  width: 50rpx;
+  height: 50rpx;
+  line-height: 48rpx;
   text-align: center;
   border-radius: 12rpx;
   background: #E9EEF9;
   color: #3D527F;
-  font-size: 32rpx;
+  font-size: 30rpx;
   font-weight: 600;
 }
 
-.wake-custom-input {
-  width: 96rpx;
-  height: 56rpx;
-  text-align: center;
-  background: #fff;
-  border: 2rpx solid #D5DCF0;
-  border-radius: 12rpx;
-  font-size: 26rpx;
-  color: #333;
-}
-
-.wake-custom-save {
-  margin: 0;
-  padding: 0 22rpx;
-  height: 56rpx;
-  line-height: 56rpx;
-  border-radius: 12rpx;
-  background: #5B73A8;
-  color: #fff;
-  font-size: 24rpx;
-}
-
-.wake-custom-save[disabled] {
-  background: #B8C4DF;
-  color: #fff;
-}
-
-.wake-custom-save::after {
-  border: none;
+.wake-step-btn.disabled {
+  opacity: 0.35;
 }
 
 .night-note-tags {
@@ -619,17 +614,28 @@
   color: #333;
 }
 
-.night-note-btn {
-  margin: 0;
-  background: #5B73A8;
+.night-save-btn {
+  margin-top: 16rpx;
+  width: 100%;
+  height: 82rpx;
+  line-height: 82rpx;
+  border-radius: 16rpx;
+  background: #BCC6DF;
   color: #fff;
-  border-radius: 14rpx;
-  height: 72rpx;
-  line-height: 72rpx;
-  padding: 0 22rpx;
-  font-size: 24rpx;
+  font-size: 28rpx;
+  font-weight: 600;
 }
 
-.night-note-btn::after {
+.night-save-btn.ready {
+  background: #5B73A8;
+  box-shadow: 0 6rpx 16rpx rgba(91, 115, 168, 0.24);
+}
+
+.night-save-btn[disabled] {
+  background: #C8D0E3;
+  color: #F4F6FA;
+}
+
+.night-save-btn::after {
   border: none;
 }

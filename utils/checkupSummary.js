@@ -184,7 +184,10 @@ function buildPediatricCheckupSummary({
         lines.push('- 近 7 天暂无睡眠记录')
       } else {
         if (ratings.total > 0) {
-          const wakePart = ratings.wakeCountNights > 0 ? `，平均夜醒 ${ratings.avgWakeCount} 次/晚` : ''
+          const halfPart = ratings.halfWakeNights > 0
+            ? `（前半夜均 ${ratings.avgFirstHalfWake} 次 / 后半夜均 ${ratings.avgSecondHalfWake} 次）`
+            : ''
+          const wakePart = ratings.wakeCountNights > 0 ? `，平均夜醒 ${ratings.avgWakeCount} 次/晚${halfPart}` : ''
           lines.push(`- 夜间睡眠评级：近 7 晚窗口已评 ${ratings.total} 晚（优 ${ratings.good} / 良 ${ratings.fair} / 差 ${ratings.poor}${wakePart}）`)
           if (ratings.poorNotes.length > 0) {
             lines.push(`- 较差夜晚备注：${ratings.poorNotes.join('；')}`)

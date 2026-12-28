@@ -69,9 +69,15 @@ async function testReviewSleep() {
   page.viewReviewDay()
   await flush()
   assert.strictEqual(page.data.currentDate, yesterday)
-  page.selectReviewWakeCount({ currentTarget: { dataset: { count: 3 } } })
+  page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'first', count: 1 } } })
+  assert.strictEqual(page.data.dailyReview.firstHalfWakeCount, 1)
+  assert.strictEqual(page.data.dailyReview.secondHalfWakeCount, 0)
+  assert.strictEqual(page.data.dailyReview.wakeCount, 1)
+  assert.strictEqual(page.data.dailyReview.rating, 'good')
+  page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'second', count: 2 } } })
   assert.strictEqual(page.data.dailyReview.rating, 'fair')
   assert.strictEqual(page.data.dailyReview.wakeCount, 3)
+  assert.strictEqual(page.data.dailyReview.halfWakeCompactText, '前1+后2')
   page.toggleReviewNoteTag({ currentTarget: { dataset: { tag: '喝夜奶' } } })
   assert.strictEqual(page.data.dailyReview.note, '喝夜奶')
   page.bindReviewNote({ detail: { value: '  夜醒三次  ' } })
@@ -83,7 +89,18 @@ async function testReviewSleep() {
   assert.strictEqual(reads.length, 1, 'the review only loads sleep once and writes with create-only semantics')
   const saves = calls.filter(c => c.data.action === 'createNightRating')
   assert.strictEqual(saves.length, 1)
-  assert.deepStrictEqual(saves[0].data, { action: 'createNightRating', familyCode: 'HOME-A', data: { date: env.today, rating: 'fair', wakeCount: 3, note: '夜醒三次' } })
+  assert.deepStrictEqual(saves[0].data, {
+    action: 'createNightRating',
+    familyCode: 'HOME-A',
+    data: {
+      date: env.today,
+      rating: 'fair',
+      wakeCount: 3,
+      firstHalfWakeCount: 1,
+      secondHalfWakeCount: 2,
+      note: '夜醒三次'
+    }
+  })
   assert.ok(!calls.some(c => c.data.action === 'confirm'))
   saves[0].resolve({ result: { success: true } })
   await flush()
@@ -123,13 +140,19 @@ async function testReviewSleep() {
   const conflict = world()
   await openReview(conflict)
   conflict.snapshot.write('sleep', 'before-conflict', [])
-  conflict.page.selectReviewWakeCount({ currentTarget: { dataset: { count: 1 } } })
+  conflict.page.selectReviewWholeNight()
+  assert.strictEqual(conflict.page.data.dailyReview.wakeCount, 0)
+  assert.strictEqual(conflict.page.data.dailyReview.firstHalfWakeCount, 0)
+  assert.strictEqual(conflict.page.data.dailyReview.secondHalfWakeCount, 0)
+  conflict.page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'second', count: 1 } } })
   conflict.page.cycleReviewRating()
   assert.strictEqual(conflict.page.data.dailyReview.rating, 'fair')
   assert.strictEqual(conflict.page.data.dailyReview.ratingManual, true)
   const verifying = conflict.page.confirmDailyReview()
   assert.strictEqual(conflict.calls[2].data.action, 'createNightRating')
   assert.strictEqual(conflict.calls[2].data.data.wakeCount, 1)
+  assert.strictEqual(conflict.calls[2].data.data.firstHalfWakeCount, 0)
+  assert.strictEqual(conflict.calls[2].data.data.secondHalfWakeCount, 1)
   assert.strictEqual(conflict.calls[2].data.data.ratingManual, true)
   conflict.calls[2].resolve({ result: { success: false, existing } })
   await verifying
@@ -144,8 +167,11 @@ async function testReviewSleep() {
   await openReview(failed)
   let modal
   wx.showModal = options => { modal = options }
-  failed.page.selectReviewWakeCount({ currentTarget: { dataset: { count: 5 } } })
-  failed.page.stepReviewWakeCount({ currentTarget: { dataset: { delta: 1 } } })
+  failed.page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'first', count: 1 } } })
+  failed.page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'second', count: 4 } } })
+  failed.page.stepReviewHalfWake({ currentTarget: { dataset: { half: 'second', delta: 1 } } })
+  assert.strictEqual(failed.page.data.dailyReview.firstHalfWakeCount, 1)
+  assert.strictEqual(failed.page.data.dailyReview.secondHalfWakeCount, 5)
   assert.strictEqual(failed.page.data.dailyReview.wakeCount, 6)
   assert.strictEqual(failed.page.data.dailyReview.rating, 'poor')
   const saving = failed.page.confirmDailyReview()

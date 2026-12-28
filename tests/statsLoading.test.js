@@ -511,8 +511,8 @@ async function test(name, fn) {
       result: {
         success: true,
         data: [
-          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
-          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false },
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false },
           { _id: 'n3', recordType: 'night_rating', startDate: '2026-10-16', wakeCount: 4, rating: 'poor', note: '哭闹', ongoing: false }
         ]
       }
@@ -532,9 +532,21 @@ async function test(name, fn) {
     assert.strictEqual(page.data.sleepSummary.goodCount, 1)
     assert.strictEqual(page.data.sleepSummary.fairCount, 1)
     assert.strictEqual(page.data.sleepSummary.poorCount, 1)
+    assert.strictEqual(page.data.sleepSummary.halfWakeNights, 2)
+    assert.strictEqual(page.data.sleepSummary.avgFirstHalfWake, 0.5)
+    assert.strictEqual(page.data.sleepSummary.avgSecondHalfWake, 1.5)
+    assert.strictEqual(page.data.sleepSummary.firstHalfPct, 25)
+    assert.strictEqual(page.data.sleepSummary.secondHalfPct, 75)
     assert.strictEqual(page.data.sleepTrend.visible, true)
     assert.strictEqual(page.data.sleepTrend.tone, 'better')
+    assert.ok(page.data.sleepTrend.halfSummary.includes('前半夜均 0.5 次'))
     assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
+    assert.strictEqual(page.data.selectedSleepDay.halfWakeDetailText, '前半夜(入睡–01:00) 0 次 · 后半夜(01:00–起床) 1 次')
+    const oct25Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-25')
+    const oct16Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-16')
+    assert.strictEqual(oct25Cell.wakeShortText, '0+1')
+    assert.strictEqual(oct16Cell.wakeShortText, '4次')
+    assert.strictEqual(page.data.sleepNightItems[0].halfWakeCompactText, '前0+后1')
     assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('前日(10-24)'))
     assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('奶量 720ml'))
     assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('饮水 60ml'))

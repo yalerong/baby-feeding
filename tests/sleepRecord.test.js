@@ -193,13 +193,44 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   ], '2026-12-16')
   assert.strictEqual(wakeDay.nightRating.wakeCount, 1)
   assert.strictEqual(wakeDay.nightDisplayText, '🟢 优 · 1次')
+  assert.strictEqual(wakeDay.nightBreakdownText, '')
+
+  // 前半夜/后半夜拆分校验（01:00 分界，0+0 整觉、不合法拆分忽略）
+  assert.deepStrictEqual(sleepLog.normalizeHalfWakeCounts(0, 0), { valid: true, hasBreakdown: true, first: 0, second: 0, total: 0 })
+  assert.deepStrictEqual(sleepLog.normalizeHalfWakeCounts(1, 2), { valid: true, hasBreakdown: true, first: 1, second: 2, total: 3 })
+  assert.strictEqual(sleepLog.normalizeHalfWakeCounts(1, null).valid, false)
+  assert.strictEqual(sleepLog.normalizeHalfWakeCounts(16, 15).valid, false)
+  assert.strictEqual(sleepLog.formatHalfWakeCompact(1, 2), '前1+后2')
+  assert.strictEqual(sleepLog.formatHalfWakeDetail(1, 2), '前半夜(入睡–01:00) 1 次 · 后半夜(01:00–起床) 2 次')
+  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, 1, 2, '良'), '1+2')
+  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, null, null, '良'), '3次')
+  assert.strictEqual(sleepLog.formatCalendarWakeShort(null, null, null, '差'), '差')
+
+  const halfWakeDay = sleepLog.summarizeSleepForDate([
+    { _id: 'w_half', recordType: 'night_rating', startDate: '2026-12-18', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false }
+  ], '2026-12-18')
+  assert.strictEqual(halfWakeDay.nightRating.hasHalfBreakdown, true)
+  assert.strictEqual(halfWakeDay.nightRating.firstHalfWakeCount, 1)
+  assert.strictEqual(halfWakeDay.nightRating.secondHalfWakeCount, 2)
+  assert.strictEqual(halfWakeDay.nightBreakdownText, '前1+后2')
+  assert.strictEqual(halfWakeDay.nightDisplayText, '🟡 良 · 3次')
+
+  // 异常旧文档若前后半夜之和与 wakeCount 冲突，则退化为仅信任总次数
+  const mismatchDay = sleepLog.getNightRatingForDate([
+    { _id: 'w_bad', recordType: 'night_rating', startDate: '2026-12-19', wakeCount: 3, firstHalfWakeCount: 2, secondHalfWakeCount: 2, rating: 'fair', ongoing: false }
+  ], '2026-12-19')
+  assert.strictEqual(mismatchDay.wakeCount, 3)
+  assert.strictEqual(mismatchDay.hasHalfBreakdown, false)
+  assert.strictEqual(mismatchDay.firstHalfWakeCount, null)
 
   const manualOverrideDay = sleepLog.getNightRatingForDate([
-    { _id: 'w2', recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 1, rating: 'poor', ratingManual: true, note: '4点开始抱睡', ongoing: false }
+    { _id: 'w2', recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'poor', ratingManual: true, note: '4点开始抱睡', ongoing: false }
   ], '2026-12-17')
   assert.strictEqual(manualOverrideDay.rating, 'poor')
   assert.strictEqual(manualOverrideDay.ratingManual, true)
   assert.strictEqual(manualOverrideDay.wakeCount, 1)
+  assert.strictEqual(manualOverrideDay.firstHalfWakeCount, 0)
+  assert.strictEqual(manualOverrideDay.secondHalfWakeCount, 1)
 
   const recent = sleepLog.summarizeRecentSleep(withRating, { days: 7, today: '2026-12-15' })
   assert.strictEqual(recent.ratings.total, 2)
@@ -210,10 +241,11 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(recent.avgNapCount, 2)
   assert.strictEqual(recent.avgNapMinutes, 165)
 
-  // 月历构建：2027-01 含前后补齐共 42 格（2026-12-27 ~ 2027-02-06），红黄绿点点与月度汇总正确
+  // 月历构建：2027-01 含前后补齐共 42 格（2026-12-27 ~ 2027-02-06），红黄绿点点、前后半夜与月度汇总正确
   const janCal = sleepLog.buildSleepCalendarMonth([
-    { _id: 'c1', recordType: 'night_rating', startDate: '2027-01-01', wakeCount: 0, rating: 'good', note: '整觉', ongoing: false },
-    { _id: 'c2', recordType: 'night_rating', startDate: '2027-01-08', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false },
+    { _id: 'c1', recordType: 'night_rating', startDate: '2027-01-01', wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'good', note: '整觉', ongoing: false },
+    { _id: 'c2', recordType: 'night_rating', startDate: '2027-01-08', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false },
+    { _id: 'c2b', recordType: 'night_rating', startDate: '2027-01-09', wakeCount: 2, rating: 'fair', note: '旧总次数', ongoing: false },
     { _id: 'c3', recordType: 'night_rating', startDate: '2027-01-10', rating: 'poor', note: '旧评级', ongoing: false },
     { _id: 'c4', recordType: 'night_rating', startDate: '2026-12-31', wakeCount: 5, rating: 'poor', ongoing: false },
     { _id: 'nap1', startDate: '2027-01-08', startTime: '13:00', endDate: '2027-01-08', endTime: '14:30', durationMinutes: 90, ongoing: false }
@@ -226,32 +258,44 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(janCal.cells[41].inMonth, false)
   const day1 = janCal.cells.find(c => c.date === '2027-01-01')
   const day8 = janCal.cells.find(c => c.date === '2027-01-08')
+  const day9 = janCal.cells.find(c => c.date === '2027-01-09')
   const day10 = janCal.cells.find(c => c.date === '2027-01-10')
   const day20 = janCal.cells.find(c => c.date === '2027-01-20')
   assert.strictEqual(day1.rating, 'good')
-  assert.strictEqual(day1.wakeShortText, '0次')
+  assert.strictEqual(day1.wakeShortText, '0+0')
   assert.strictEqual(day8.rating, 'fair')
+  assert.strictEqual(day8.wakeShortText, '1+2')
+  assert.strictEqual(day8.halfWakeCompactText, '前1+后2')
   assert.strictEqual(day8.napMinutes, 90)
+  assert.strictEqual(day9.wakeShortText, '2次')
   assert.strictEqual(day10.rating, 'poor')
   assert.strictEqual(day10.wakeShortText, '差')
   assert.strictEqual(day20.isFuture, true)
-  assert.strictEqual(janCal.summary.recordedNights, 3)
+  assert.strictEqual(janCal.summary.recordedNights, 4)
   assert.strictEqual(janCal.summary.goodCount, 1)
-  assert.strictEqual(janCal.summary.fairCount, 1)
+  assert.strictEqual(janCal.summary.fairCount, 2)
   assert.strictEqual(janCal.summary.poorCount, 1)
-  assert.strictEqual(janCal.summary.avgWakeCount, 1.5)
+  assert.strictEqual(janCal.summary.avgWakeCount, 1.7)
+  assert.strictEqual(janCal.summary.halfWakeNights, 2)
+  assert.strictEqual(janCal.summary.avgFirstHalfWake, 0.5)
+  assert.strictEqual(janCal.summary.avgSecondHalfWake, 1)
+  assert.strictEqual(janCal.summary.firstHalfPct, 33)
+  assert.strictEqual(janCal.summary.secondHalfPct, 67)
   assert.strictEqual(janCal.summary.napDays, 1)
-  assert.strictEqual(janCal.nightItems.map(i => i.date).join(','), '2027-01-10,2027-01-08,2027-01-01')
+  assert.strictEqual(janCal.nightItems.map(i => i.date).join(','), '2027-01-10,2027-01-09,2027-01-08,2027-01-01')
 
-  // 近 7 晚 vs 前 7 晚趋势对比
+  // 近 7 晚 vs 前 7 晚趋势对比（含前后半夜均醒汇总）
   const trend = sleepLog.summarizeSleepTrend([
-    { recordType: 'night_rating', startDate: '2026-12-25', wakeCount: 1, rating: 'good', ongoing: false },
-    { recordType: 'night_rating', startDate: '2026-12-24', wakeCount: 2, rating: 'fair', ongoing: false },
+    { recordType: 'night_rating', startDate: '2026-12-25', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', ongoing: false },
+    { recordType: 'night_rating', startDate: '2026-12-24', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', ongoing: false },
     { recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 4, rating: 'poor', ongoing: false },
     { recordType: 'night_rating', startDate: '2026-12-16', wakeCount: 3, rating: 'fair', ongoing: false }
   ], '2026-12-25')
   assert.strictEqual(trend.visible, true)
   assert.strictEqual(trend.recent7.avgWake, 1.5)
+  assert.strictEqual(trend.recent7.avgFirstHalf, 0.5)
+  assert.strictEqual(trend.recent7.avgSecondHalf, 1)
+  assert.ok(trend.halfSummary.includes('前半夜均 0.5 次') && trend.halfSummary.includes('后半夜均 1 次'))
   assert.strictEqual(trend.prev7.avgWake, 3.5)
   assert.strictEqual(trend.deltaWake, -2)
   assert.strictEqual(trend.tone, 'better')
@@ -491,6 +535,34 @@ test('a rating-only change keeps a fresh note and explicitly clearing a note kee
   assert.strictEqual(noteOnlyKeep.data.rating, 'poor')
   assert.strictEqual(noteOnlyKeep.data.ratingManual, true)
   assert.strictEqual(noteOnlyKeep.data.note, '4点开始抱睡')
+
+  // 前半夜 + 后半夜自动求和、校验拦截、保留备注与 noteOnly 保护
+  assert.strictEqual((await save({ firstHalfWakeCount: 1 })).success, false, 'single half without the other must fail')
+  assert.strictEqual((await save({ firstHalfWakeCount: 16, secondHalfWakeCount: 15 })).success, false, 'sum > 30 must fail')
+  assert.strictEqual((await save({ firstHalfWakeCount: 1, secondHalfWakeCount: 2, wakeCount: 4 })).success, false, 'mismatched wakeCount must fail')
+  const halfSaved = await save({ firstHalfWakeCount: 1, secondHalfWakeCount: 2 })
+  assert.strictEqual(halfSaved.success, true)
+  assert.strictEqual(halfSaved.data.wakeCount, 3)
+  assert.strictEqual(halfSaved.data.firstHalfWakeCount, 1)
+  assert.strictEqual(halfSaved.data.secondHalfWakeCount, 2)
+  assert.strictEqual(halfSaved.data.rating, 'fair')
+  assert.strictEqual(halfSaved.data.note, '4点开始抱睡', 'omitting note must preserve existing note')
+
+  // noteOnly 即使误带额外字段也不应覆盖已存的前/后半夜次数
+  const noteOnlyKeepHalves = await save({ firstHalfWakeCount: 0, secondHalfWakeCount: 0, note: '半夜喝奶', noteOnly: true })
+  assert.strictEqual(noteOnlyKeepHalves.success, true)
+  assert.strictEqual(noteOnlyKeepHalves.data.wakeCount, 3)
+  assert.strictEqual(noteOnlyKeepHalves.data.firstHalfWakeCount, 1)
+  assert.strictEqual(noteOnlyKeepHalves.data.secondHalfWakeCount, 2)
+  assert.strictEqual(noteOnlyKeepHalves.data.note, '半夜喝奶')
+
+  // 旧客户端只写总次数时清除陈旧的前/后半夜拆分，避免前后矛盾
+  const totalOnlyClearHalves = await save({ wakeCount: 5 })
+  assert.strictEqual(totalOnlyClearHalves.success, true)
+  assert.strictEqual(totalOnlyClearHalves.data.wakeCount, 5)
+  assert.strictEqual(totalOnlyClearHalves.data.firstHalfWakeCount, null)
+  assert.strictEqual(totalOnlyClearHalves.data.secondHalfWakeCount, null)
+  assert.strictEqual(totalOnlyClearHalves.data.rating, 'poor')
 })
 
 test('rating actions wait for a successful read and an untouched note is omitted', async () => {
@@ -505,12 +577,15 @@ test('rating actions wait for a successful read and an untouched note is omitted
   global.Page = v => { def = v }
   require('../pages/sleep/sleep.js')
   const page = { ...def, data: JSON.parse(JSON.stringify(def.data)), setData(p) { Object.assign(this.data, p) } }
-  const pick = () => page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
+  const pickAndSave = () => {
+    page.selectHalfWakeCount({ currentTarget: { dataset: { half: 'second', count: 1 } } })
+    page.saveNightRecord()
+  }
   page.onShow()
   try {
-    const current = { _id: 'nr', startDate: page.data.today, recordType: 'night_rating', wakeCount: 2, rating: 'fair', note: '读到的备注' }
+    const current = { _id: 'nr', startDate: page.data.today, recordType: 'night_rating', wakeCount: 2, firstHalfWakeCount: 0, secondHalfWakeCount: 2, rating: 'fair', note: '读到的备注' }
     page.applyRecords([current], page.data.today, false)
-    pick()
+    pickAndSave()
     page.clearNightRating()
     assert.strictEqual(calls.length, 1, 'a cached record must not enable writes during the first load')
     const log = console.error
@@ -519,18 +594,20 @@ test('rating actions wait for a successful read and an untouched note is omitted
       calls[0].resolve({ result: { success: false } })
       await flush()
     } finally { console.error = log }
-    pick()
+    pickAndSave()
     page.clearNightRating()
     assert.strictEqual(calls.length, 1, 'failed reads must not enable changes')
     page.retryLoad()
     calls[1].resolve({ result: { success: true, data: [current] } })
     await flush()
-    pick()
+    pickAndSave()
     assert.strictEqual(calls[2].data.action, 'setNightRating')
+    assert.strictEqual(calls[2].data.data.firstHalfWakeCount, 0)
+    assert.strictEqual(calls[2].data.data.secondHalfWakeCount, 1)
     assert.strictEqual(calls[2].data.data.wakeCount, 1)
     assert.strictEqual(calls[2].data.data.rating, 'good')
     assert.ok(!('note' in calls[2].data.data))
-    const actual = { ...current, wakeCount: 1, rating: 'good', note: '另一设备刚补的备注' }
+    const actual = { ...current, wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '另一设备刚补的备注' }
     calls[2].resolve({ result: { success: true, _id: current._id, data: actual } })
     await flush()
     assert.strictEqual(page.data.nightNote, actual.note)
@@ -539,7 +616,7 @@ test('rating actions wait for a successful read and an untouched note is omitted
     calls[3].resolve({ result: { success: true, data: [actual] } })
     await flush()
     page.bindNightNoteInput({ detail: { value: '' } })
-    page.saveNightNote()
+    page.saveNightRecord()
     assert.strictEqual(calls[4].data.data.note, '')
     assert.strictEqual(calls[4].data.data.noteOnly, true)
   } finally { page.onHide() }
@@ -642,111 +719,133 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   assert.strictEqual(page.data.showForm, true)
   assert.strictEqual(page.data.previewDurationError, '')
 
-  // 昨晚夜醒次数一键登记、快捷标签、备注草稿保护、手动微调与清除
+  // 昨晚前半夜/后半夜夜醒详情登记、整觉快捷、快捷标签、备注草稿保护、手动微调与清除
   page.toggleNightNoteTag({ currentTarget: { dataset: { tag: '喝夜奶' } } })
   assert.strictEqual(page.data.nightNote, '喝夜奶')
   assert.strictEqual(page.data.nightNoteDirty, true)
   // 后台刷新返回时不得覆盖未提交备注草稿
-  page.applyRecords([{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 3, rating: 'fair', note: '旧备注', ongoing: false }], today, false)
+  page.applyRecords([{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '旧备注', ongoing: false }], today, false)
   assert.strictEqual(page.data.nightNote, '喝夜奶', 'unsaved nightNote draft must survive refresh')
 
-  page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
+  page.selectHalfWakeCount({ currentTarget: { dataset: { half: 'first', count: 0 } } })
+  page.selectHalfWakeCount({ currentTarget: { dataset: { half: 'second', count: 1 } } })
+  assert.strictEqual(page.data.nightDraft.wakeCount, 1)
+  assert.strictEqual(page.data.nightDraft.halfWakeCompactText, '前0+后1')
+  assert.strictEqual(page.data.nightDraft.rating, 'good')
+  assert.strictEqual(page.data.hasNightChanges, true)
+
+  page.saveNightRecord()
   const rateCall = calls.shift()
   assert.strictEqual(rateCall.data.action, 'setNightRating')
+  assert.strictEqual(rateCall.data.data.firstHalfWakeCount, 0)
+  assert.strictEqual(rateCall.data.data.secondHalfWakeCount, 1)
   assert.strictEqual(rateCall.data.data.wakeCount, 1)
   assert.strictEqual(rateCall.data.data.rating, 'good')
   assert.strictEqual(rateCall.data.data.note, '喝夜奶')
-  rateCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '喝夜奶' } } })
+  rateCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '喝夜奶' } } })
   await flush()
   assert.strictEqual(page.data.nightNoteDirty, false)
+  assert.strictEqual(page.data.hasNightChanges, false)
   // 在列表刷新完成前，本地 summary.nightRating 必须已同步为最新次数与评级，立即保存备注不会把旧值写回
   assert.strictEqual(page.data.summary.nightRating.rating, 'good')
   assert.strictEqual(page.data.summary.nightRating.wakeCount, 1)
+  assert.strictEqual(page.data.summary.nightBreakdownText, '前0+后1')
   const pendingListAfterRate = calls.shift()
   page.bindNightNoteInput({ detail: { value: '补一句备注' } })
-  page.saveNightNote()
+  page.saveNightRecord()
   const noteCall = calls.shift()
   assert.strictEqual(noteCall.data.action, 'setNightRating')
+  assert.strictEqual(noteCall.data.data.noteOnly, true)
   assert.strictEqual(noteCall.data.data.rating, 'good', 'saving note before refresh completes must keep new rating')
   assert.strictEqual(noteCall.data.data.note, '补一句备注')
-  noteCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '补一句备注' } } })
+  noteCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '补一句备注' } } })
   pendingListAfterRate.resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '喝夜奶', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '喝夜奶', ongoing: false }]
     }
   })
   await flush()
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '补一句备注', ongoing: false }]
     }
   })
   await flush()
   assert.strictEqual(page.data.summary.nightRating.rating, 'good')
   assert.strictEqual(page.data.summary.nightRating.note, '补一句备注')
 
-  // 手动自定义次数（如 7 次）与点评级徽章微调
-  page.bindCustomWakeInput({ detail: { value: '7' } })
-  page.saveCustomWakeCount()
-  const customCall = calls.shift()
-  assert.strictEqual(customCall.data.data.wakeCount, 7)
-  assert.strictEqual(customCall.data.data.rating, 'poor')
-  customCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 7, rating: 'poor', note: '补一句备注' } } })
+  // 前后半夜步进（例如前半夜 2 次 + 后半夜 5 次 = 7 次）与点评级徽章手动微调
+  page.selectHalfWakeCount({ currentTarget: { dataset: { half: 'first', count: 2 } } })
+  page.selectHalfWakeCount({ currentTarget: { dataset: { half: 'second', count: 4 } } })
+  page.stepHalfWakeCount({ currentTarget: { dataset: { half: 'second', delta: 1 } } })
+  assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, 2)
+  assert.strictEqual(page.data.nightDraft.secondHalfWakeCount, 5)
+  assert.strictEqual(page.data.nightDraft.wakeCount, 7)
+  assert.strictEqual(page.data.nightDraft.rating, 'poor')
+  page.saveNightRecord()
+  const sevenCall = calls.shift()
+  assert.strictEqual(sevenCall.data.data.firstHalfWakeCount, 2)
+  assert.strictEqual(sevenCall.data.data.secondHalfWakeCount, 5)
+  assert.strictEqual(sevenCall.data.data.wakeCount, 7)
+  assert.strictEqual(sevenCall.data.data.rating, 'poor')
+  sevenCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 7, firstHalfWakeCount: 2, secondHalfWakeCount: 5, rating: 'poor', note: '补一句备注' } } })
   await flush()
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 7, rating: 'poor', note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 7, firstHalfWakeCount: 2, secondHalfWakeCount: 5, rating: 'poor', note: '补一句备注', ongoing: false }]
     }
   })
   await flush()
   assert.strictEqual(page.data.summary.nightRating.wakeCount, 7)
-  assert.strictEqual(page.data.customWakeInput, '7')
+  assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, 2)
+  assert.strictEqual(page.data.nightDraft.secondHalfWakeCount, 5)
 
-  // 保存进行中编辑自定义次数草稿，请求返回后不得覆盖新输入的次数草稿
-  page.selectNightWakeCount({ currentTarget: { dataset: { count: 1 } } })
-  const draftRaceCall = calls.shift()
-  page.bindCustomWakeInput({ detail: { value: '10' } })
-  draftRaceCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 1, rating: 'good', note: '补一句备注' } } })
+  // 一键整觉（0+0）与保存进行中修改备注草稿不丢失
+  page.selectWholeNightSleep()
+  assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, 0)
+  assert.strictEqual(page.data.nightDraft.secondHalfWakeCount, 0)
+  assert.strictEqual(page.data.nightDraft.wakeCount, 0)
+  assert.strictEqual(page.data.nightDraft.rating, 'good')
+  page.saveNightRecord()
+  const wholeCall = calls.shift()
+  assert.strictEqual(wholeCall.data.data.firstHalfWakeCount, 0)
+  assert.strictEqual(wholeCall.data.data.secondHalfWakeCount, 0)
+  assert.strictEqual(wholeCall.data.data.wakeCount, 0)
+  page.bindNightNoteInput({ detail: { value: '整觉但早醒' } })
+  wholeCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'good', note: '补一句备注' } } })
   await flush()
-  assert.strictEqual(page.data.customWakeInput, '10', 'customWakeInput edited mid-save must survive completion')
-  assert.strictEqual(page.data.customWakeDirty, true)
+  assert.strictEqual(page.data.nightNote, '整觉但早醒', 'note edited mid-save must survive save completion')
+  assert.strictEqual(page.data.nightNoteDirty, true)
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 1, rating: 'good', note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'good', note: '补一句备注', ongoing: false }]
     }
   })
   await flush()
-  assert.strictEqual(page.data.customWakeInput, '10')
-  page.saveCustomWakeCount()
-  const tenCall = calls.shift()
-  assert.strictEqual(tenCall.data.data.wakeCount, 10)
-  tenCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 10, rating: 'poor', note: '补一句备注' } } })
-  await flush()
-  calls.shift().resolve({
-    result: {
-      success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 10, rating: 'poor', note: '补一句备注', ongoing: false }]
-    }
-  })
-  await flush()
-  assert.strictEqual(page.data.customWakeInput, '10')
-  assert.strictEqual(page.data.customWakeDirty, false)
+  assert.strictEqual(page.data.nightNote, '整觉但早醒')
 
+  // 手动微调评级同时保留前后半夜次数
   page.cycleNightRating()
+  assert.strictEqual(page.data.nightDraft.rating, 'fair')
+  assert.strictEqual(page.data.nightDraft.ratingManual, true)
+  page.saveNightRecord()
   const manualCall = calls.shift()
-  assert.strictEqual(manualCall.data.data.wakeCount, 10)
-  assert.strictEqual(manualCall.data.data.rating, 'good')
+  assert.strictEqual(manualCall.data.data.firstHalfWakeCount, 0)
+  assert.strictEqual(manualCall.data.data.secondHalfWakeCount, 0)
+  assert.strictEqual(manualCall.data.data.wakeCount, 0)
+  assert.strictEqual(manualCall.data.data.rating, 'fair')
   assert.strictEqual(manualCall.data.data.ratingManual, true)
-  manualCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 10, rating: 'good', ratingManual: true, note: '补一句备注' } } })
+  assert.strictEqual(manualCall.data.data.note, '整觉但早醒')
+  manualCall.resolve({ result: { success: true, _id: 'nr1', data: { wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'fair', ratingManual: true, note: '整觉但早醒' } } })
   await flush()
   calls.shift().resolve({
     result: {
       success: true,
-      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 10, rating: 'good', ratingManual: true, note: '补一句备注', ongoing: false }]
+      data: [{ _id: 'nr1', recordType: 'night_rating', startDate: today, wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'fair', ratingManual: true, note: '整觉但早醒', ongoing: false }]
     }
   })
   await flush()
@@ -761,7 +860,13 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   await flush()
   assert.strictEqual(page.data.summary.nightRating, null)
   assert.strictEqual(page.data.nightNote, '')
-  assert.strictEqual(page.data.customWakeInput, '')
+  assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, null)
+  assert.strictEqual(page.data.nightDraft.secondHalfWakeCount, null)
+  assert.strictEqual(page.data.hasNightChanges, false)
+  // 未选任何次数时误点减号不得写入 0+0 草稿
+  page.stepHalfWakeCount({ currentTarget: { dataset: { half: 'first', delta: -1 } } })
+  assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, null)
+  assert.strictEqual(page.data.hasNightChanges, false)
   page.onHide()
 })
 

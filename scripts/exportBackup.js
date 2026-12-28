@@ -231,11 +231,13 @@ function buildBackupOutputs(rawCollections, { familyCode = '', exportedAt = new 
       r => [r.date, r.time, r.familyCode, r.itemName || '', r.dosage || '', r.note || '']
     ),
     'sleep_records.csv': buildCsv(
-      ['类型', '日期/入睡日期', '入睡时间', '醒来日期', '醒来时间', '时长(分钟)', '夜间评级', '夜醒次数', '进行中', '家庭码', '备注'],
+      ['类型', '日期/入睡日期', '入睡时间', '醒来日期', '醒来时间', '时长(分钟)', '夜间评级', '夜醒次数', '前半夜夜醒', '后半夜夜醒', '进行中', '家庭码', '备注'],
       sorted.sleep_records,
       r => {
         const isNight = r.recordType === 'night_rating'
         const wakeCount = isNight && Number.isInteger(r.wakeCount) && r.wakeCount >= 0 ? r.wakeCount : ''
+        const firstHalfWake = isNight && Number.isInteger(r.firstHalfWakeCount) && r.firstHalfWakeCount >= 0 ? r.firstHalfWakeCount : ''
+        const secondHalfWake = isNight && Number.isInteger(r.secondHalfWakeCount) && r.secondHalfWakeCount >= 0 ? r.secondHalfWakeCount : ''
         return [
           isNight ? '夜间评级' : '计时小睡',
           r.startDate,
@@ -245,6 +247,8 @@ function buildBackupOutputs(rawCollections, { familyCode = '', exportedAt = new 
           isNight ? '' : (r.durationMinutes || 0),
           isNight ? (NIGHT_RATING_LABELS[r.rating] || r.rating || '') : '',
           wakeCount,
+          firstHalfWake,
+          secondHalfWake,
           r.ongoing ? '是' : '否',
           r.familyCode,
           r.note || ''
