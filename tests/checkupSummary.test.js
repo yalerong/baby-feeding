@@ -198,7 +198,7 @@ test('buildPediatricCheckupSummary integrates growth, 7d feeding, trials, vaccin
   assert.ok(text.includes('【七、近 7 天睡眠】'))
   assert.ok(text.includes('优 1 / 良 0 / 差 1'))
   assert.ok(text.includes('平均夜醒 3 次/晚（前半夜均 1 次 / 后半夜均 2 次）'))
-  assert.ok(text.includes('12-14：夜醒多次'))
+  assert.ok(text.includes('12-13晚：夜醒多次'))
   assert.ok(text.includes('白天小睡：近 7 天窗口有记录 1 天'))
   assert.ok(text.includes('【八、近 14 天日常调理用药】'))
   assert.ok(text.includes('乳果糖：服用 2 天 / 共 2 次（剂量：5ml → 2.5ml）'))

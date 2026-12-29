@@ -328,6 +328,40 @@ test('health page handlers match WXML and hide/show during save does not leave s
   assert.strictEqual(page.data.formTime, '23:50')
   calls.shift().resolve({ result: { success: true, data: [] } })
   await flush()
+
+  // 保存完成时处于后台：回到前台必须清空已提交表单并提示，避免重复保存同一笔退烧药
+  const toasts = []
+  const clipboards = []
+  wx.showToast = opts => toasts.push(opts)
+  wx.setClipboardData = opts => { clipboards.push(opts.data); if (opts.success) opts.success() }
+  page.bindTempInput({ detail: { value: '38.8' } })
+  page.bindMedicineInput({ detail: { value: '布洛芬' } })
+  const hiddenSave = page.saveRecord()
+  const hiddenSaveCall = calls.shift()
+  page.onHide()
+  hiddenSaveCall.resolve({ result: { success: true, _id: 'h-hidden' } })
+  await hiddenSave
+  assert.strictEqual(page.data.formTemperature, '38.8', 'hidden save must not mutate UI until onShow')
+  page.onShow()
+  assert.strictEqual(page.data.formTemperature, '', 'returning after hidden save must reset submitted form')
+  assert.strictEqual(page.data.formMedicine, '')
+  assert.ok(toasts.some(t => t.title === '已记录'))
+  // 加载失败时：设置 loadFailed、禁止复制空病程摘要，并通过 retryLoad 恢复
+  const origErr = console.error
+  try {
+    console.error = () => {}
+    calls.shift().reject(new Error('network error'))
+    await flush()
+  } finally { console.error = origErr }
+  assert.strictEqual(page.data.loadFailed, true)
+  page.copySummary()
+  assert.strictEqual(clipboards.length, 0, 'copySummary must not copy incomplete summary when loadFailed')
+  const retryPromise = page.retryLoad()
+  calls.shift().resolve({ result: { success: true, data: [{ _id: 'h-hidden', date: page.data.today, time: '10:00', temperature: 38.8, medicineName: '布洛芬' }] } })
+  await retryPromise
+  assert.strictEqual(page.data.loadFailed, false)
+  page.copySummary()
+  assert.strictEqual(clipboards.length, 1)
   page.onHide()
 })
 

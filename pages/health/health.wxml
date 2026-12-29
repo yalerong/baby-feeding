@@ -86,7 +86,7 @@
         <text class="range-pill {{summaryDays === 7 ? 'active' : ''}}" data-days="7" bindtap="setSummaryDays">近 7 天</text>
       </view>
     </view>
-    <button class="copy-btn" bindtap="copySummary">一键复制</button>
+    <button class="copy-btn" disabled="{{loading || loadFailed || saving}}" bindtap="copySummary">一键复制</button>
   </view>
 
   <!-- 历史记录列表 -->
@@ -94,6 +94,10 @@
     <view class="list-head">
       <text class="list-title">历史记录</text>
       <text class="list-count">{{records.length}} 条（点击可编辑）</text>
+    </view>
+    <view wx:if="{{loadFailed}}" class="empty-tip" bindtap="retryLoad">
+      <text class="empty-emoji">⚠️</text>
+      {{records.length > 0 ? '刷新健康记录失败（以下为上次缓存），点此重试' : '加载健康记录失败，点此重试'}}
     </view>
     <block wx:if="{{records.length > 0}}">
       <view class="health-item {{editingId === item._id ? 'editing' : ''}}" wx:for="{{records}}" wx:key="_id" data-id="{{item._id}}" bindtap="startEdit">
@@ -108,7 +112,7 @@
         <view class="health-note" wx:if="{{item.note}}">📝 {{item.note}}</view>
       </view>
     </block>
-    <view wx:else class="empty-tip">
+    <view wx:elif="{{!loadFailed}}" class="empty-tip">
       <text class="empty-emoji">🩺</text>
       {{loading ? '加载中...' : '暂无发热或用药记录，愿宝宝一直健健康康～'}}
     </view>

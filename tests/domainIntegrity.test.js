@@ -43,7 +43,10 @@ function world(name, seed = {}, hooks = {}) {
         skip(value) { offset = value; return this },
         async get() { return { data: copy(rows.filter(row => matches(row, query)).slice(offset, offset + size)) } },
         async count() {
-          if (hooks.countError) throw new Error('supplement count unavailable')
+          if (hooks.countError) {
+            if (hooks.countError instanceof Error) throw hooks.countError
+            throw new Error('supplement count unavailable')
+          }
           return { total: rows.filter(row => matches(row, query)).length }
         },
         async update({ data }) {
@@ -230,6 +233,72 @@ test('home summary still distinguishes known taken and untaken supplements', asy
     const result = await env.main({ familyCode: FAMILY, date: '2026-11-03', supplementName: 'VD' })
     assert.strictEqual(result.success, true)
     assert.strictEqual(result.supplementTaken, taken)
+  }
+})
+
+test('home summary treats missing supplement_records collection (-502005) as untaken without failing home load', async () => {
+  const missingErr = Object.assign(new Error('database collection not exists: supplement_records'), { errCode: -502005 })
+  const env = world('homeSummary', {}, { countError: missingErr })
+  const result = await env.main({ familyCode: FAMILY, date: '2026-11-03', supplementName: 'VD' })
+  assert.strictEqual(result.success, true)
+  assert.strictEqual(result.supplementTaken, false)
+})
+
+test('weeklyMenu replaces nutritionSummary and object stage wholesale on update and rejects blank familyCode', async () => {
+  const env = world('weeklyMenu', {
+    weekly_menus: [{
+      _id: 'menu-1',
+      familyCode: FAMILY,
+      weekStart: '2026-11-02',
+      stage: { label: '6-7月', oldKey: 'stale' },
+      days: [],
+      nutritionSummary: { 南瓜: 3, 胡萝卜: 2 }
+    }]
+  })
+  const blank = await env.main({ action: 'save', familyCode: '   ', weekStart: '2026-11-02', data: { days: [] } })
+  assert.strictEqual(blank.success, false)
+
+  const res = await env.main({
+    action: 'save',
+    familyCode: ` ${FAMILY} `,
+    weekStart: '2026-11-02',
+    data: { days: [{ date: '2026-11-02' }], stage: { label: '8-9月' }, nutritionSummary: { 西兰花: 4 } }
+  })
+  assert.strictEqual(res.success, true)
+  const saved = env.collections.weekly_menus[0]
+  assert.deepStrictEqual(saved.nutritionSummary, { 西兰花: 4 }, 'stale nutritionSummary keys must not linger after update')
+  assert.deepStrictEqual(saved.stage, { label: '8-9月' }, 'stale stage keys must not linger after update')
+})
+
+test('foodTrial trims familyCode, rejects invalid dates, and preserves concurrent trial data on allergic race', async () => {
+  const env = world('foodTrial', { food_trials: [], families })
+  assert.strictEqual((await env.main({ action: 'list', familyCode: '   ' })).success, false)
+  assert.strictEqual((await env.main({ action: 'log', familyCode: FAMILY, foodName: '苹果', date: '2026-02-30' })).success, false)
+  assert.strictEqual((await env.main({ action: 'setTrialMode', familyCode: FAMILY, mode: 'strict', date: 'not-a-date' })).success, false)
+  assert.strictEqual((await env.main({ action: 'undoLog', familyCode: FAMILY, foodName: '苹果', date: '2026-13-01' })).success, false)
+  assert.strictEqual((await env.main({ action: 'transferLogSource', familyCode: FAMILY, foodName: '苹果', date: 'bad' })).success, false)
+
+  // 带空白的 familyCode 与 trim 后一致，不产生割裂文档
+  const logged = await env.main({ action: 'log', familyCode: ` ${FAMILY} `, foodName: '苹果', date: '2026-11-02', recordId: 'r1' })
+  assert.strictEqual(logged.success, true)
+  const listed = await env.main({ action: 'list', familyCode: FAMILY })
+  assert.strictEqual(listed.data.length, 1)
+  assert.strictEqual(listed.data[0].familyCode, FAMILY)
+
+  // 新食材并发触发 log 与 setStatus(allergic) 时，allergic 不得覆盖掉已落库的 trialCount/logDates
+  const raceEnv = world('foodTrial', { food_trials: [], families })
+  const [raceLog, raceAllergic] = await Promise.all([
+    raceEnv.main({ action: 'log', familyCode: FAMILY, foodName: '芒果', date: '2026-11-02', recordId: 'r2' }),
+    raceEnv.main({ action: 'setStatus', familyCode: FAMILY, foodName: '芒果', status: 'allergic', date: '2026-11-02', note: '嘴角发红' })
+  ])
+  assert.strictEqual(raceAllergic.success, true)
+  assert.strictEqual(raceEnv.collections.food_trials.length, 1)
+  const mango = raceEnv.collections.food_trials[0]
+  assert.strictEqual(mango.status, 'allergic')
+  assert.strictEqual(mango.allergyNote, '嘴角发红')
+  if (raceLog.success) {
+    assert.strictEqual(mango.trialCount, 1, 'concurrent allergic flag must preserve existing trialCount')
+    assert.deepStrictEqual(mango.logDates, ['2026-11-02'])
   }
 })
 

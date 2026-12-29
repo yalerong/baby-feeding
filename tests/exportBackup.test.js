@@ -46,7 +46,8 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     ]))
     fs.writeFileSync(path.join(inDir, 'sleep_records.json'), JSON.stringify([
       { _id: 's1', familyCode: 'FAM-A', startDate: '2026-12-15', startTime: '13:00', endDate: '2026-12-15', endTime: '14:30', durationMinutes: 90, ongoing: false },
-      { _id: 's2', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-15', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '一觉到天亮', ongoing: false }
+      { _id: 's2', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-15', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '一觉到天亮', ongoing: false },
+      { _id: 's3', familyCode: 'FAM-A', recordType: 'night_rating', startDate: '2026-12-16', wakeCount: 2, firstHalfWakeCount: 0, secondHalfWakeCount: 2, rating: 'fair', note: '后半夜醒2次', ongoing: false }
     ]))
 
     const res = backup.exportBackup(inDir, outDir, { familyCode: 'FAM-A', exportedAt: '2026-12-15T10:00:00.000Z' })
@@ -54,7 +55,7 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     assert.strictEqual(res.counts.growth_records, 1)
     assert.strictEqual(res.counts.health_records, 1)
     assert.strictEqual(res.counts.daily_care_records, 1)
-    assert.strictEqual(res.counts.sleep_records, 2)
+    assert.strictEqual(res.counts.sleep_records, 3)
 
     const fullJson = JSON.parse(fs.readFileSync(path.join(outDir, 'backup-full.json'), 'utf8'))
     assert.strictEqual(fullJson.familyCode, 'FAM-A')
@@ -69,14 +70,16 @@ test('exportBackup reads JSON/JSONL, filters by family, writes BOM CSVs and summ
     assert.ok(growthCsv.includes('45.4'))
 
     const sleepCsv = fs.readFileSync(path.join(outDir, 'sleep_records.csv'), 'utf8')
-    assert.ok(sleepCsv.includes('夜间评级,夜醒次数,前半夜夜醒,后半夜夜醒') && sleepCsv.includes(',优,1,0,1,'))
+    assert.ok(sleepCsv.includes('夜间评级,夜醒次数,前半夜夜醒,后半夜夜醒'))
+    assert.ok(sleepCsv.includes('夜间评级,2026-12-14,,2026-12-15,,,优,1,0,1,'), 'night_rating CSV row must align to sleep night date and wake date')
+    assert.ok(sleepCsv.includes('夜间评级,2026-12-15,,2026-12-16,,,差,2,0,2,'), '0+2 half-night wake must export with effective poor rating')
 
     const dailyCareCsv = fs.readFileSync(path.join(outDir, 'daily_care_records.csv'), 'utf8')
     assert.ok(dailyCareCsv.startsWith('\uFEFF') && dailyCareCsv.includes('乳果糖,5ml,兑温水') && !dailyCareCsv.includes('FAM-B'))
 
     const summaryMd = fs.readFileSync(path.join(outDir, 'baby-summary.md'), 'utf8')
     assert.ok(summaryMd.includes('头围：45.4 cm'))
-    assert.ok(summaryMd.includes('夜间睡眠评级：共 1 晚（优 1 / 良 0 / 差 0）'))
+    assert.ok(summaryMd.includes('夜间睡眠评级：共 2 晚（优 1 / 良 0 / 差 1）'))
     assert.ok(summaryMd.includes('日常调理与用药') && summaryMd.includes('涉及：乳果糖'))
     assert.ok(summaryMd.includes('FAM-A'))
 

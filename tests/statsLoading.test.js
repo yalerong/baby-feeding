@@ -667,6 +667,58 @@ async function test(name, fn) {
     assert.strictEqual(firstPage.data.selectedSleepDate, '2026-10-31')
     assert.strictEqual(firstPage.data.selectedSleepDay.rating, 'fair')
     assert.strictEqual(firstPage.data.selectedSleepDay.wakeDate, '2026-11-01')
+
+    // 跨午夜后在同月点「今」或重新选择同月，必须重新拉取并刷新 sleepToday
+    const midnightWorld = makeWorld()
+    midnightWorld.today = '2026-10-25'
+    const midPage = midnightWorld.page({ statsSection: 'sleep' })
+    midPage.onShow()
+    await flush()
+    midnightWorld.calls.find(c => c.options.name === 'sleepRecord').resolve({ result: { success: true, data: [] } })
+    const midFeed = midnightWorld.calls.find(c => c.options.name === 'getStats')
+    if (midFeed) midFeed.resolve({ result: { success: true, dailyStats: [] } })
+    await flush()
+    assert.strictEqual(midPage.data.sleepToday, '2026-10-25')
+    midnightWorld.today = '2026-10-26'
+    const beforeGoToday = midnightWorld.calls.length
+    midPage.goSleepTodayMonth()
+    await flush()
+    assert.ok(midnightWorld.calls.length > beforeGoToday, 'goSleepTodayMonth must refresh after midnight rollover')
+    midnightWorld.calls[midnightWorld.calls.length - 1].resolve({ result: { success: true, data: [] } })
+    await flush()
+    assert.strictEqual(midPage.data.sleepToday, '2026-10-26')
+
+    midnightWorld.today = '2026-10-27'
+    const beforeMonthPick = midnightWorld.calls.length
+    midPage.onSleepMonthPick({ detail: { value: '2026-10' } })
+    await flush()
+    assert.ok(midnightWorld.calls.length > beforeMonthPick, 'onSleepMonthPick must refresh same month after midnight rollover')
+    midnightWorld.calls[midnightWorld.calls.length - 1].resolve({ result: { success: true, data: [] } })
+    await flush()
+    assert.strictEqual(midPage.data.sleepToday, '2026-10-27')
+
+    // 缓存过期且带有 loadError 时切去睡眠再切回喂养，仍应立刻重绘已渲染的 canvas
+    const errWorld = makeWorld()
+    errWorld.seed('7', [daily('2026-10-24', 500)])
+    const errPage = errWorld.page()
+    errPage.onShow()
+    await flush()
+    const origErr = console.error
+    try {
+      console.error = () => {}
+      errWorld.calls[0].reject(new Error('temporary refresh failure'))
+      await flush()
+    } finally { console.error = origErr }
+    assert.ok(errPage.data.loadError)
+    errWorld.snapshots.clear()
+    const drawsBeforeTab = errPage.draws.length
+    errPage.switchStatsSection({ currentTarget: { dataset: { section: 'sleep' } } })
+    errPage.switchStatsSection({ currentTarget: { dataset: { section: 'feeding' } } })
+    assert.strictEqual(errPage.draws.length, drawsBeforeTab + 1, 'cached feeding chart with loadError must still redraw when returning from sleep tab')
+    await flush()
+    errPage.onHide()
+    errWorld.calls.forEach(c => c.resolve({ result: { success: true, dailyStats: [], data: [] } }))
+    await flush()
   })
 
   process.exitCode = failures ? 1 : 0

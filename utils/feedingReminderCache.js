@@ -9,6 +9,7 @@ function clearForToday(familyCode, todayDate) {
   pageSnapshot.invalidate('home')
   pageSnapshot.invalidate('stats')
   pageSnapshot.invalidate('recommendation')
+  pageSnapshot.invalidate('dailyCare')
 }
 
 module.exports = { getKey, clearForToday }
