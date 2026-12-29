@@ -33,10 +33,16 @@ async function fetchReview(familyCode, reviewDate) {
 
 async function fetchSupplementTaken(familyCode, date, name) {
   if (!name) return null
-  const res = await db.collection('supplement_records')
-    .where({ familyCode, date, name })
-    .count()
-  return res.total > 0
+  try {
+    const res = await db.collection('supplement_records')
+      .where({ familyCode, date, name })
+      .count()
+    return res.total > 0
+  } catch (err) {
+    // 集合未建（全新环境）视为未服；其它数据库错误照常抛出，避免误判为未吃补剂。
+    if (isCollectionMissing(err)) return false
+    throw err
+  }
 }
 
 function fetchRecommendationRecords(familyCode, recommendation) {

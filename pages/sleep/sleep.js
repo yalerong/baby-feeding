@@ -136,6 +136,7 @@ Page({
     if (familyChanged) {
       this._rawRecords = []
       this._savingOp = null
+      this._pendingManualMutation = null
       this.setData({
         ongoingSleep: null,
         summary: emptySummary(),
@@ -161,6 +162,19 @@ Page({
         nightNoteDirty: false,
         hasNightChanges: false
       })
+    }
+
+    const pendingManual = this._pendingManualMutation
+    if (pendingManual && pendingManual.familyCode === familyCode) {
+      this._pendingManualMutation = null
+      this.setData({
+        showForm: false,
+        editingId: '',
+        editingInstanceId: '',
+        editingOngoing: false,
+        finishOngoing: false
+      })
+      if (pendingManual.toastTitle) wx.showToast({ title: pendingManual.toastTitle, icon: 'success' })
     }
 
     const nightDate = dateUtil.addDays(selectedDate, -1)
@@ -1003,9 +1017,15 @@ Page({
         throw new Error((res.result && res.result.error) || '保存失败')
       }
       pageSnapshot.invalidate('sleep')
-      if (!this.canRenderMutation(familyCode)) return
+      const toastTitle = editingId ? '已更新' : '已补录'
+      if (!this.canRenderMutation(familyCode)) {
+        if (!this._unloaded && this.data.familyCode === familyCode) {
+          this._pendingManualMutation = { familyCode, toastTitle }
+        }
+        return
+      }
       this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
-      wx.showToast({ title: editingId ? '已更新' : '已补录', icon: 'success' })
+      wx.showToast({ title: toastTitle, icon: 'success' })
       return this.fetchRecords(this.data.selectedDate, familyCode)
     }).catch(err => {
       if (this._savingOp === op) this._savingOp = null
@@ -1042,7 +1062,12 @@ Page({
             throw new Error((res.result && res.result.error) || '删除失败')
           }
           pageSnapshot.invalidate('sleep')
-          if (!this.canRenderMutation(familyCode)) return
+          if (!this.canRenderMutation(familyCode)) {
+            if (!this._unloaded && this.data.familyCode === familyCode) {
+              this._pendingManualMutation = { familyCode, toastTitle: '已删除' }
+            }
+            return
+          }
           this.setData({ saving: false, showForm: false, editingId: '', editingInstanceId: '', editingOngoing: false, finishOngoing: false })
           wx.showToast({ title: '已删除', icon: 'success' })
           return this.fetchRecords(this.data.selectedDate, familyCode)

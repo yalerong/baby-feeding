@@ -320,7 +320,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       const today = dateUtil.todayStr()
       const currentMonth = today.slice(0, 7)
       const bounded = picked > currentMonth ? currentMonth : picked
-      if (bounded === this.data.sleepMonth && !this.data.sleepLoadError) return
+      if (bounded === this.data.sleepMonth && this.data.sleepToday === today && !this.data.sleepLoadError) return
       return this.loadSleepStats(bounded)
     },
 
@@ -328,7 +328,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       const today = dateUtil.todayStr()
       const latestNightDate = shiftDateStr(today, -1) || today
       const targetMonth = latestNightDate.slice(0, 7)
-      if (this.data.sleepMonth === targetMonth && !this.data.sleepLoadError) {
+      if (this.data.sleepMonth === targetMonth && this.data.sleepToday === today && !this.data.sleepLoadError) {
         const cell = (this.data.sleepCalendarCells || []).find(c => c.inMonth && c.date === latestNightDate)
         if (cell) {
           this.setData({

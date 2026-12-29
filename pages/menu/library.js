@@ -1,5 +1,6 @@
 // 菜谱库、菜单大厅与菜库筛选相关的方法。由 menu.js 通过 Object.assign 挂到 Page 上，方法名与 wxml 绑定保持一致。
 
+const dateUtil = require('../../utils/date.js')
 const menuData = require('../../utils/menuData.js')
 const menuShopping = require('../../utils/menuShopping.js')
 const menuStorage = require('../../utils/menuStorage.js')

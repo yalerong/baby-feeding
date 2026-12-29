@@ -2,6 +2,7 @@
 // 纯离线运行，不连接云数据库，且拒绝覆盖已存在的输出文件。
 const fs = require('fs')
 const path = require('path')
+const sleepLog = require('../utils/sleepLog.js')
 
 const COLLECTIONS = [
   'feeding_records',
@@ -20,6 +21,13 @@ const COLLECTIONS = [
 ]
 
 const NIGHT_RATING_LABELS = { good: '优', fair: '良', poor: '差' }
+
+function shiftDateUtc(dateStr, deltaDays) {
+  const match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return ''
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays))
+  return dt.toISOString().slice(0, 10)
+}
 
 function readExportFile(filePath) {
   const text = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim()
@@ -175,7 +183,10 @@ function buildMarkdownSummary(collections, familyCode, exportedAt) {
     lines.push(`- 计时睡眠/小睡：共 ${timed.length} 条`)
     if (nightRatings.length > 0) {
       const counts = { good: 0, fair: 0, poor: 0 }
-      nightRatings.forEach(r => { if (counts[r.rating] !== undefined) counts[r.rating] += 1 })
+      nightRatings.forEach(r => {
+        const eff = sleepLog.getEffectiveNightRating(r) || r.rating
+        if (counts[eff] !== undefined) counts[eff] += 1
+      })
       lines.push(`- 夜间睡眠评级：共 ${nightRatings.length} 晚（优 ${counts.good} / 良 ${counts.fair} / 差 ${counts.poor}）`)
     }
   }
@@ -235,20 +246,20 @@ function buildBackupOutputs(rawCollections, { familyCode = '', exportedAt = new 
       sorted.sleep_records,
       r => {
         const isNight = r.recordType === 'night_rating'
-        const wakeCount = isNight && Number.isInteger(r.wakeCount) && r.wakeCount >= 0 ? r.wakeCount : ''
-        const firstHalfWake = isNight && Number.isInteger(r.firstHalfWakeCount) && r.firstHalfWakeCount >= 0 ? r.firstHalfWakeCount : ''
-        const secondHalfWake = isNight && Number.isInteger(r.secondHalfWakeCount) && r.secondHalfWakeCount >= 0 ? r.secondHalfWakeCount : ''
+        const metrics = isNight ? sleepLog.extractNightWakeMetrics(r) : null
+        const effectiveRating = isNight ? (sleepLog.getEffectiveNightRating(r) || r.rating || '') : ''
+        const nightDate = isNight ? (shiftDateUtc(r.startDate, -1) || r.startDate) : r.startDate
         return [
           isNight ? '夜间评级' : '计时小睡',
-          r.startDate,
+          nightDate,
           isNight ? '' : (r.startTime || ''),
-          isNight ? '' : (r.endDate || ''),
+          isNight ? (r.startDate || '') : (r.endDate || ''),
           isNight ? '' : (r.endTime || ''),
           isNight ? '' : (r.durationMinutes || 0),
-          isNight ? (NIGHT_RATING_LABELS[r.rating] || r.rating || '') : '',
-          wakeCount,
-          firstHalfWake,
-          secondHalfWake,
+          isNight ? (NIGHT_RATING_LABELS[effectiveRating] || effectiveRating) : '',
+          isNight && metrics.wakeCount !== null ? metrics.wakeCount : '',
+          isNight && metrics.firstHalfWakeCount !== null ? metrics.firstHalfWakeCount : '',
+          isNight && metrics.secondHalfWakeCount !== null ? metrics.secondHalfWakeCount : '',
           r.ongoing ? '是' : '否',
           r.familyCode,
           r.note || ''

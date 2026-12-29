@@ -276,7 +276,68 @@ test('supplement lookup failure stays a failure instead of clearing the taken st
   assert.strictEqual(result.taken, undefined)
 })
 
-for (const name of ['fixFamilyCode', 'fixDates']) {
+test('supplement handles missing collection on get and deduplicates concurrent set(taken: true)', async () => {
+  const docs = []
+  let colMissing = true
+  const db = {
+    serverDate: () => 'SERVER_DATE',
+    async createCollection() { colMissing = false },
+    collection() {
+      let query = {}
+      return {
+        where(c) { query = c; return this },
+        limit() { return this },
+        async count() {
+          if (colMissing) throw Object.assign(new Error('collection not exist'), { errCode: -502005 })
+          return { total: docs.filter(d => Object.keys(query).every(k => d[k] === query[k])).length }
+        },
+        async get() {
+          return { data: docs.filter(d => Object.keys(query).every(k => d[k] === query[k])).map(d => ({ ...d })) }
+        },
+        async add({ data }) {
+          if (docs.some(d => d._id === data._id)) throw new Error('duplicate key')
+          docs.push({ ...data })
+          return { _id: data._id }
+        },
+        doc(id) {
+          return {
+            async remove() {
+              const idx = docs.findIndex(d => d._id === id)
+              if (idx >= 0) docs.splice(idx, 1)
+              return { stats: { removed: idx >= 0 ? 1 : 0 } }
+            }
+          }
+        }
+      }
+    }
+  }
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'parent' }) }
+  const filename = path.resolve(__dirname, '../cloudfunctions/supplement/index.js')
+  const mod = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module: mod, exports: mod.exports, console: { error() {} },
+    require(id) { return id === 'wx-server-sdk' ? cloud : require(id) }
+  }, { filename })
+
+  assert.strictEqual((await mod.exports.main({ action: 'get', familyCode: '   ', date: base.date, name: 'VD' })).success, false)
+  const missingGet = await mod.exports.main({ action: 'get', familyCode: 'FAMILY', date: base.date, name: 'VD' })
+  assert.strictEqual(missingGet.success, true)
+  assert.strictEqual(missingGet.taken, false)
+
+  const [r1, r2] = await Promise.all([
+    mod.exports.main({ action: 'set', familyCode: 'FAMILY', date: base.date, name: 'VD', taken: true }),
+    mod.exports.main({ action: 'set', familyCode: 'FAMILY', date: base.date, name: 'VD', taken: true })
+  ])
+  assert.strictEqual(r1.success, true)
+  assert.strictEqual(r2.success, true)
+  assert.strictEqual(docs.length, 1, 'concurrent taken=true must create only one deterministic supplement record')
+
+  const unset = await mod.exports.main({ action: 'set', familyCode: 'FAMILY', date: base.date, name: 'VD', taken: false })
+  assert.strictEqual(unset.success, true)
+  assert.strictEqual(docs.length, 0)
+})
+
+for (const name of ['fixFamilyCode', 'fixDates', 'initFamily']) {
   test(name + ' cannot rewrite any records through its retired cloud entrypoint', async () => {
     const api = world(name)
     const result = await api.main({ fromYear: '2025', toYear: '2026', familyCode: 'FAMILY' })

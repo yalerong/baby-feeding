@@ -25,6 +25,7 @@ Page({
     familyCode: '',
     today: '',
     loading: false,
+    loadFailed: false,
     saving: false,
     records: [],
     antipyreticStatus: { visible: false, items: [], disclaimer: healthLog.DISCLAIMER },
@@ -60,11 +61,18 @@ Page({
     if (familyChanged) {
       this._rawRecords = []
       this._savingOp = null
+      this._pendingMutation = null
       this.resetForm(today)
       this.setData({
         records: [],
+        loadFailed: false,
         antipyreticStatus: { visible: false, items: [], disclaimer: healthLog.DISCLAIMER }
       })
+    } else if (this._pendingMutation && this._pendingMutation.familyCode === familyCode) {
+      const pending = this._pendingMutation
+      this._pendingMutation = null
+      this.resetForm(today)
+      if (pending.toastTitle) wx.showToast({ title: pending.toastTitle, icon: 'success' })
     } else if (!this.data.editingId && (!this.data.formDate || (dayChanged && !hasDraft))) {
       this.setData({
         formDate: today,
@@ -148,13 +156,13 @@ Page({
     const generation = this._generation
     const isCurrent = () => !this._unloaded && this._active !== false && this._generation === generation &&
       this._readSeq === seq && this.data.familyCode === familyCode
-    this.setData({ loading: true })
+    this.setData({ loading: true, loadFailed: false })
     return wx.cloud.callFunction({
       name: 'healthRecord',
       data: { action: 'list', familyCode }
     }).then(res => {
       if (!isCurrent()) return
-      this.setData({ loading: false })
+      this.setData({ loading: false, loadFailed: false })
       if (!res.result || !res.result.success) {
         throw new Error((res.result && res.result.error) || '加载失败')
       }
@@ -162,9 +170,13 @@ Page({
     }).catch(err => {
       if (!isCurrent()) return
       console.error(err)
-      this.setData({ loading: false })
+      this.setData({ loading: false, loadFailed: true })
       wx.showToast({ title: '加载健康记录失败', icon: 'none' })
     })
+  },
+
+  retryLoad() {
+    if (!this.data.loading) return this.fetchRecords(this.data.familyCode)
   },
 
   resetForm(today = this.data.today || dateUtil.todayStr()) {
@@ -301,9 +313,15 @@ Page({
       }
       pageSnapshot.invalidate('health')
       pageSnapshot.invalidate('home')
-      if (!this.canRenderMutation(familyCode)) return
+      const toastTitle = editingId ? '已更新' : '已记录'
+      if (!this.canRenderMutation(familyCode)) {
+        if (!this._unloaded && this.data.familyCode === familyCode) {
+          this._pendingMutation = { familyCode, toastTitle }
+        }
+        return
+      }
       this.setData({ saving: false })
-      wx.showToast({ title: editingId ? '已更新' : '已记录', icon: 'success' })
+      wx.showToast({ title: toastTitle, icon: 'success' })
       this.resetForm()
       return this.fetchRecords(familyCode)
     }).catch(err => {
@@ -340,7 +358,12 @@ Page({
           }
           pageSnapshot.invalidate('health')
           pageSnapshot.invalidate('home')
-          if (!this.canRenderMutation(familyCode)) return
+          if (!this.canRenderMutation(familyCode)) {
+            if (!this._unloaded && this.data.familyCode === familyCode) {
+              this._pendingMutation = { familyCode, toastTitle: '已删除' }
+            }
+            return
+          }
           this.setData({ saving: false })
           wx.showToast({ title: '已删除', icon: 'success' })
           this.resetForm()
@@ -362,6 +385,14 @@ Page({
   },
 
   copySummary() {
+    if (this.data.loading || this.data.saving) {
+      wx.showToast({ title: '记录同步中，请稍候', icon: 'none' })
+      return
+    }
+    if (this.data.loadFailed) {
+      wx.showToast({ title: '健康记录加载失败，请先重试', icon: 'none' })
+      return
+    }
     const birthDate = wx.getStorageSync('babyBirthDate') || ''
     const today = this.data.today || dateUtil.todayStr()
     const babyAgeText = birthDate ? dateUtil.ageText(birthDate, today) : ''

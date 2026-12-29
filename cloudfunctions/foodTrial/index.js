@@ -94,13 +94,13 @@ function isValidDate(date) {
 }
 
 // 用固定 _id 做原子创建：并发时第二个请求会因主键冲突失败，然后读回已有文档，不会互相覆盖
-async function createOrGet(documentId, data) {
+async function createOrGet(documentId, data, familyCode) {
   try {
     await db.collection('food_trials').add({ data: { _id: documentId, ...data } })
     return { created: true, data: { _id: documentId, ...data } }
   } catch (err) {
     const res = await db.collection('food_trials').doc(documentId).get().catch(() => null)
-    if (res && res.data) return { created: false, data: res.data }
+    if (res && res.data && res.data.familyCode === familyCode) return { created: false, data: res.data }
     throw err
   }
 }
@@ -169,46 +169,47 @@ function buildLogPayload(existing, familyCode, foodName, date, recordId, mode) {
 }
 
 exports.main = async event => {
-  const { action, familyCode, date, status, recordId } = event
-  const note = String(event.note || '').trim().slice(0, 100)
-  const foodName = normalizeFoodName(event.foodName)
-  if (!familyCode) return { success: false, error: 'familyCode required' }
+  const { action, familyCode, date, status, recordId } = event || {}
+  const cleanFamily = typeof familyCode === 'string' ? familyCode.trim() : ''
+  const note = String((event && event.note) || '').trim().slice(0, 100)
+  const foodName = normalizeFoodName(event && event.foodName)
+  if (!cleanFamily) return { success: false, error: 'familyCode required' }
 
   try {
     if (action === 'list') {
       const [res, trialMode] = await Promise.all([
-        db.collection('food_trials').where({ familyCode }).limit(1000).get(),
-        getTrialMode(familyCode)
+        db.collection('food_trials').where({ familyCode: cleanFamily }).limit(1000).get(),
+        getTrialMode(cleanFamily)
       ])
       return { success: true, data: res.data || [], settings: { trialMode } }
     }
 
     if (action === 'setTrialMode') {
       if (!TRIAL_MODES.includes(event.mode)) return { success: false, error: 'invalid mode' }
-      if (!date) return { success: false, error: 'date required' }
-      return setTrialMode(familyCode, event.mode, date)
+      if (!isValidDate(date)) return { success: false, error: 'date required' }
+      return setTrialMode(cleanFamily, event.mode, date)
     }
 
     if (!foodName) return { success: false, error: 'foodName required' }
-    const existingRes = await db.collection('food_trials').where({ familyCode, foodName }).limit(1).get()
+    const existingRes = await db.collection('food_trials').where({ familyCode: cleanFamily, foodName }).limit(1).get()
     const existing = existingRes.data && existingRes.data[0]
-    const documentId = existing ? existing._id : getTrialDocumentId(familyCode, foodName)
+    const documentId = existing ? existing._id : getTrialDocumentId(cleanFamily, foodName)
 
     // 家长自定义食材：只建档不打卡，trialCount 0 不会占用"当前连续试吃"
     if (action === 'add') {
       if (existing) return { success: true, data: existing, existed: true }
-      const payload = { familyCode, foodName, trialCount: 0, status: 'tracking', lastTriedDate: '', logSources: {}, lastLogRecordId: '', isCustom: true, updateTime: db.serverDate(), createTime: db.serverDate() }
-      const result = await createOrGet(documentId, payload)
+      const payload = { familyCode: cleanFamily, foodName, trialCount: 0, status: 'tracking', lastTriedDate: '', logSources: {}, lastLogRecordId: '', isCustom: true, updateTime: db.serverDate(), createTime: db.serverDate() }
+      const result = await createOrGet(documentId, payload, cleanFamily)
       return { success: true, data: result.data, existed: !result.created }
     }
 
     if (action === 'log') {
-      if (!date) return { success: false, error: 'date required' }
+      if (!isValidDate(date)) return { success: false, error: 'date required' }
       const guard = validateLogTarget(existing, date)
       if (guard) return { success: false, error: guard }
-      const mode = await getTrialMode(familyCode)
+      const mode = await getTrialMode(cleanFamily)
       if (mode !== 'relaxed') {
-        const activeRes = await db.collection('food_trials').where({ familyCode, status: 'tracking' }).limit(1000).get()
+        const activeRes = await db.collection('food_trials').where({ familyCode: cleanFamily, status: 'tracking' }).limit(1000).get()
         const previousDate = previousDay(date)
         const ongoing = (activeRes.data || []).filter(item => item.foodName !== foodName && item.trialCount > 0 && item.trialCount < 3)
         const active = ongoing.find(item => item.lastTriedDate === date || item.lastTriedDate === previousDate)
@@ -218,36 +219,36 @@ exports.main = async event => {
         if (later) return { success: false, error: `${later.foodName} 的连续试吃晚于这一天，不能补录` }
       }
       if (existing) {
-        const payload = buildLogPayload(existing, familyCode, foodName, date, recordId, mode)
-        const updated = await updateTrialIfUnchanged(existing, familyCode, payload)
+        const payload = buildLogPayload(existing, cleanFamily, foodName, date, recordId, mode)
+        const updated = await updateTrialIfUnchanged(existing, cleanFamily, payload)
         if (!updated) return { success: false, error: '食材记录已变化，请刷新后重试' }
         return { success: true, data: { ...existing, ...payload } }
       }
-      const payload = buildLogPayload(null, familyCode, foodName, date, recordId, mode)
-      const result = await createOrGet(documentId, { ...payload, createTime: db.serverDate() })
+      const payload = buildLogPayload(null, cleanFamily, foodName, date, recordId, mode)
+      const result = await createOrGet(documentId, { ...payload, createTime: db.serverDate() }, cleanFamily)
       if (result.created) return { success: true, data: result.data }
       // 并发下别人刚建了档（比如同时点了"添加"）：在它之上按正常规则更新
       const raced = result.data
       const racedGuard = validateLogTarget(raced, date)
       if (racedGuard) return { success: false, error: racedGuard }
-      const nextPayload = buildLogPayload(raced, familyCode, foodName, date, recordId, mode)
-      const updated = await updateTrialIfUnchanged(raced, familyCode, nextPayload)
+      const nextPayload = buildLogPayload(raced, cleanFamily, foodName, date, recordId, mode)
+      const updated = await updateTrialIfUnchanged(raced, cleanFamily, nextPayload)
       if (!updated) return { success: false, error: '食材记录已变化，请刷新后重试' }
       return { success: true, data: { ...raced, ...nextPayload } }
     }
 
     if (action === 'transferLogSource') {
-      if (!date) return { success: false, error: 'date required' }
+      if (!isValidDate(date)) return { success: false, error: 'date required' }
       return transferLogSource(existing, date, recordId)
     }
 
     if (action === 'undoLog') {
-      if (!date) return { success: false, error: 'date required' }
+      if (!isValidDate(date)) return { success: false, error: 'date required' }
       if (existing && existing.status === 'allergic') return { success: false, error: '该食材已标记疑似过敏，不能撤销试吃' }
       const nextState = getUndoTrialState(existing, date)
       if (!nextState) return { success: false, error: '只能撤销今天的试吃记录' }
       const { action: _ignored, ...data } = nextState
-      const updated = await updateTrialIfUnchanged(existing, familyCode, { ...data, updateTime: db.serverDate() })
+      const updated = await updateTrialIfUnchanged(existing, cleanFamily, { ...data, updateTime: db.serverDate() })
       if (!updated) return { success: false, error: '食材记录已变化，请刷新后重试' }
       return { success: true }
     }
@@ -265,7 +266,7 @@ exports.main = async event => {
         if (existing && existing.status === 'allergic') return { success: false, error: '疑似过敏食材请先恢复推荐，再补登记已解锁' }
         if (existing && existing.status === 'unlocked') return { success: true }
         const manualPayload = {
-          familyCode,
+          familyCode: cleanFamily,
           foodName,
           trialCount: Math.max(3, Number(existing && existing.trialCount) || 0),
           status: 'unlocked',
@@ -274,7 +275,7 @@ exports.main = async event => {
           updateTime: db.serverDate()
         }
         if (existing) {
-          const updated = await updateStatusIfUnchanged(existing, familyCode, manualPayload)
+          const updated = await updateStatusIfUnchanged(existing, cleanFamily, manualPayload)
           if (!updated) return { success: false, error: '食材状态已变化，请刷新后重试' }
           return { success: true }
         }
@@ -285,26 +286,45 @@ exports.main = async event => {
           logSources: {},
           lastLogRecordId: '',
           createTime: db.serverDate()
-        })
+        }, cleanFamily)
         if (!result.created) {
           const raced = result.data
           if (raced.status === 'allergic') return { success: false, error: '疑似过敏食材请先恢复推荐，再补登记已解锁' }
           if (raced.status === 'unlocked') return { success: true }
-          const updated = await updateStatusIfUnchanged(raced, familyCode, manualPayload)
+          const updated = await updateStatusIfUnchanged(raced, cleanFamily, manualPayload)
           if (!updated) return { success: false, error: '食材状态已变化，请刷新后重试' }
         }
         return { success: true }
       }
       if (!existing && status === 'allergic') {
-        await db.collection('food_trials').doc(documentId).set({
-          data: { familyCode, foodName, trialCount: 0, status: 'allergic', allergyNote: note, allergyDate: date || '', updateTime: db.serverDate(), createTime: db.serverDate() }
-        })
+        const allergyDate = date ? (isValidDate(date) ? date : null) : ''
+        if (allergyDate === null) return { success: false, error: 'date required' }
+        const result = await createOrGet(documentId, {
+          familyCode: cleanFamily,
+          foodName,
+          trialCount: 0,
+          status: 'allergic',
+          allergyNote: note,
+          allergyDate,
+          updateTime: db.serverDate(),
+          createTime: db.serverDate()
+        }, cleanFamily)
+        if (!result.created) {
+          await db.collection('food_trials').doc(result.data._id).update({
+            data: { status: 'allergic', allergyNote: note, allergyDate, updateTime: db.serverDate() }
+          })
+        }
         return { success: true }
       }
       if (!existing) return { success: false, error: 'food trial required' }
       const nextStatus = status === 'tracking' && Number(existing.trialCount) >= 3 ? 'unlocked' : status
       // 标记过敏时记下症状备注和日期；恢复推荐时保留备注供以后参考
-      const extra = status === 'allergic' ? { allergyNote: note, allergyDate: date || '' } : {}
+      let extra = {}
+      if (status === 'allergic') {
+        const allergyDate = date ? (isValidDate(date) ? date : null) : ''
+        if (allergyDate === null) return { success: false, error: 'date required' }
+        extra = { allergyNote: note, allergyDate }
+      }
       await db.collection('food_trials').doc(existing._id).update({ data: { status: nextStatus, ...extra, updateTime: db.serverDate() } })
       return { success: true }
     }

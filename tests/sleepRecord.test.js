@@ -253,7 +253,7 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(recent.ratings.total, 2)
   assert.strictEqual(recent.ratings.good, 1)
   assert.strictEqual(recent.ratings.poor, 1)
-  assert.deepStrictEqual(recent.ratings.poorNotes, ['12-14：夜醒三次'])
+  assert.deepStrictEqual(recent.ratings.poorNotes, ['12-13晚：夜醒三次'])
   assert.strictEqual(recent.napDays, 1)
   assert.strictEqual(recent.avgNapCount, 2)
   assert.strictEqual(recent.avgNapMinutes, 165)
@@ -910,7 +910,74 @@ test('sleep page handlers match WXML and timer/date controls work cleanly across
   page.stepHalfWakeCount({ currentTarget: { dataset: { half: 'first', delta: -1 } } })
   assert.strictEqual(page.data.nightDraft.firstHalfWakeCount, null)
   assert.strictEqual(page.data.hasNightChanges, false)
+
+  // 后台保存/删除手动小睡后回到前台，必须关闭表单、清空 editingId 并提示，避免重复提交
+  page.openManualForm()
+  assert.strictEqual(page.data.showForm, true)
+  const hiddenSave = page.saveManualRecord()
+  const hiddenAddCall = calls.shift()
+  assert.strictEqual(hiddenAddCall.data.action, 'add')
   page.onHide()
+  hiddenAddCall.resolve({ result: { success: true, _id: 'manual-hidden' } })
+  await hiddenSave
+  assert.strictEqual(page.data.showForm, true, 'hidden settlement must defer UI update until onShow')
+  page.onShow()
+  assert.strictEqual(page.data.showForm, false, 'returning after hidden manual save must close form')
+  assert.strictEqual(page.data.editingId, '')
+  calls.shift().resolve({ result: { success: true, data: [] } })
+  await flush()
+
+  // 切换家庭后，旧家庭的挂起手动提交不得影响新家庭页面
+  page.openManualForm()
+  const famASave = page.saveManualRecord()
+  const famACall = calls.shift()
+  page.onHide()
+  famACall.resolve({ result: { success: true, _id: 'fam-a-hidden' } })
+  await famASave
+  storage.set('familyCode', 'FAM-B')
+  page.onShow()
+  assert.strictEqual(page.data.showForm, false)
+  assert.strictEqual(page._pendingManualMutation, null)
+  calls.shift().resolve({ result: { success: true, data: [] } })
+  await flush()
+  page.onHide()
+})
+
+test('setNightRating without note falls back to patch update on concurrent initial creation race', async () => {
+  const { db, docs } = createFakeSleepDb({ missingInitially: false })
+  const origCollection = db.collection
+  let injected = false
+  db.collection = name => {
+    const col = origCollection(name)
+    const origAdd = col.add
+    col.add = async ({ data }) => {
+      if (!injected && data.recordType === 'night_rating') {
+        injected = true
+        // 模拟另一位家人恰好先创建了同一天的夜间评级并带有备注
+        docs.push({
+          ...data,
+          rating: 'fair',
+          wakeCount: 2,
+          firstHalfWakeCount: 1,
+          secondHalfWakeCount: 1,
+          note: '另一位家人刚写的备注'
+        })
+      }
+      return origAdd.call(col, { data })
+    }
+    return col
+  }
+  const fn = loadCloudFunction('cloudfunctions/sleepRecord/index.js', db)
+  const res = await fn.main({
+    action: 'setNightRating',
+    familyCode: 'FAM-A',
+    data: { date: '2026-12-20', firstHalfWakeCount: 0, secondHalfWakeCount: 1 }
+  })
+  assert.strictEqual(res.success, true)
+  assert.strictEqual(docs.length, 1)
+  assert.strictEqual(docs[0].rating, 'good')
+  assert.strictEqual(docs[0].wakeCount, 1)
+  assert.strictEqual(docs[0].note, '另一位家人刚写的备注', 'concurrent patch fallback must preserve raced note')
 })
 
 ;(async () => {

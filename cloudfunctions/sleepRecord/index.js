@@ -531,7 +531,23 @@ exports.main = async event => {
         const { record: current } = await getOwnedRecord(docId, cleanFamily)
         if (!current) {
           if (isNoteOnly) return { success: false, error: '评级已清除，请刷新后重试' }
-          await addWithCollectionInit({ ...record, _id: docId })
+          try {
+            await addWithCollectionInit({ ...record, _id: docId })
+          } catch (err) {
+            const { record: raced } = await getOwnedRecord(docId, cleanFamily)
+            if (!raced) throw err
+            const patch = {
+              rating: record.rating,
+              ratingManual: record.ratingManual,
+              wakeCount: record.wakeCount,
+              firstHalfWakeCount: record.firstHalfWakeCount,
+              secondHalfWakeCount: record.secondHalfWakeCount
+            }
+            await db.collection(COLLECTION).doc(docId).update({
+              data: { ...patch, updateBy: record.updateBy, updateTime: record.updateTime }
+            })
+            return { success: true, _id: docId, data: { ...raced, ...patch } }
+          }
         } else {
           const patch = isNoteOnly
             ? { note: record.note }

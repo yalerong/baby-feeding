@@ -345,7 +345,8 @@ function summarizeRecentSleep(records, { days = 7, today = dateUtil.todayStr() }
           secondHalfTotal += metrics.secondHalfWakeCount
         }
         if (rating === 'poor' && r.note) {
-          ratings.poorNotes.push(`${r.startDate.slice(5)}：${r.note}`)
+          const nightDate = shiftUtcDateStr(r.startDate, -1) || r.startDate
+          ratings.poorNotes.push(`${nightDate.slice(5)}晚：${r.note}`)
         }
       }
       return

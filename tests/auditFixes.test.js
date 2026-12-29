@@ -668,6 +668,40 @@ test('add page navigates back when editing a deleted record and reuses requestId
   addPage.onUnload()
 })
 
+test('menu library replaceDish computes target age via dateUtil without ReferenceError', () => {
+  const birthDate = '2026-02-24'
+  const weekStart = '2026-10-19'
+  const plan = menuData.generateWeeklyMenu({ birthDate, weekStart, unlockedFoods: ['米粉', '南瓜', '西兰花'] })
+  global.wx = {
+    getStorageSync: () => 'FAM',
+    setStorageSync() {},
+    removeStorageSync() {},
+    showToast() {},
+    cloud: { callFunction: () => Promise.resolve({ result: { success: true, data: [] } }) }
+  }
+  delete require.cache[require.resolve('../pages/menu/library.js')]
+  delete require.cache[require.resolve('../pages/menu/menu.js')]
+  let def
+  global.Page = v => { def = v }
+  require('../pages/menu/menu.js')
+  const page = {
+    ...def,
+    data: {
+      ...JSON.parse(JSON.stringify(def.data)),
+      birthDate,
+      currentPlan: plan,
+      selectedDayIndex: 0,
+      unlockedFoods: ['米粉', '南瓜', '西兰花'],
+      excludedIngredients: []
+    },
+    setData(patch) { Object.assign(this.data, patch) }
+  }
+  page.replaceDish({ currentTarget: { dataset: { mealType: 'lunch', dishIndex: 0 } } })
+  assert.strictEqual(page.data.viewMode, 'hall')
+  assert.ok(Array.isArray(page.data.hallDishes) && page.data.hallDishes.length > 0)
+  assert.strictEqual(page.data.hallContext.mealType, 'lunch')
+})
+
 ;(async () => {
   let failed = 0
   for (const entry of tests) {

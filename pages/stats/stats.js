@@ -173,7 +173,7 @@ Page(mergePageModules(sleepStatsMethods, {
     }
     this._sleepStatsSeq = (this._sleepStatsSeq || 0) + 1
     const context = this.statsContext()
-    const hasLoadedFeeding = Boolean(context.key && this._statsVisibleKey === context.key && !this.data.loadError)
+    const hasLoadedFeeding = Boolean(context.key && this._statsVisibleKey === context.key)
     this.setData({ statsSection: 'feeding' }, () => {
       if (hasLoadedFeeding && this.data.viewMode !== 'monthList' && this.data.chartHasData && this._statsActive !== false) {
         this.drawChart(this._dailyStats)
