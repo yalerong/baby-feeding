@@ -583,7 +583,7 @@ test('index page wires dailyCareCard, quickLogDailyCare reconciles immediately, 
     const promise = new Promise((y, n) => { resolve = y; reject = n })
     return { promise, resolve, reject }
   }
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   global.wx = {
     getStorageSync: k => storage.get(k) || '',
     setStorageSync: (k, v) => storage.set(k, v),

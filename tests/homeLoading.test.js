@@ -212,7 +212,7 @@ async function testReviewSleep() {
 }
 
 async function testHomeCareRefresh() {
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   const { page, calls, result, today } = world()
   const reply = result([])
   reply.result.dailyCare = { plan: { homeReminderEnabled: true, homeItems: ['甲'] }, todayRecords: [], recentRecords: [] }
@@ -429,7 +429,7 @@ async function main() {
   assert.notStrictEqual(env.calls[3].data.requestId, secondWrite.data.requestId, 're-entering a value starts a separate feeding')
   console.log('ok - quick save reuses the original time and id until an entry is confirmed')
 
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   env = world()
   const prevDay = dateUtil.addDays(env.today, -1)
   env.page.data.todayDate = prevDay

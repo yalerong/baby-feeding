@@ -27,15 +27,6 @@
     </picker>
   </view>
 
-  <!-- 哭声提醒已下线：入口由 cryAlertEnabled 控制，云函数与配置保留 -->
-  <view class="card cry-alert-card" wx:if="{{cryAlertEnabled}}">
-    <view>
-      <view class="cry-alert-title">哭声提醒</view>
-      <view class="cry-alert-desc">授权后，树莓派检测到持续哭声会向本微信发送通知</view>
-    </view>
-    <button class="cry-alert-btn" bindtap="enableCryAlert">开启提醒</button>
-  </view>
-
   <!-- 近期/逾期疫苗轻提醒（仅查看今日且 7 天内有待接种或已逾期时展示） -->
   <view wx:if="{{currentDate === todayDate && vaccineAlert.visible}}" class="card vaccine-alert-card {{vaccineAlert.isOverdue ? 'overdue' : ''}}" bindtap="goVaccine">
     <view class="vaccine-alert-copy">

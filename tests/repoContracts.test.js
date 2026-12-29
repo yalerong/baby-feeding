@@ -31,7 +31,7 @@ function loadPageDef(jsAbsPath) {
   const prevApp = global.getApp
   const prevWx = global.wx
   global.Page = def => { captured = def }
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   global.wx = {
     getStorageSync: () => '',
     setStorageSync() {},
