@@ -185,34 +185,61 @@ test('split page sub-modules have no colliding method names', () => {
     sleepLog: require(path.join(ROOT, 'utils/sleepLog.js')),
     supplementSync: require(path.join(ROOT, 'utils/supplementSync.js')),
     dailyCare: require(path.join(ROOT, 'utils/dailyCare.js')),
+    menuData: require(path.join(ROOT, 'utils/menuData.js')),
+    solidFood: require(path.join(ROOT, 'utils/solidFood.js')),
+    foodUnlock: require(path.join(ROOT, 'utils/foodUnlock.js')),
+    menuStorage: require(path.join(ROOT, 'utils/menuStorage.js')),
+    withChartCanvas: require(path.join(ROOT, 'utils/chartCanvas.js')).withChartCanvas,
     createRequestId: () => 'req-test'
   }
-  const indexModules = [
+  const assertDisjoint = (groupName, entries) => {
+    const seen = new Map()
+    for (const [modName, methods] of entries) {
+      for (const key of Object.keys(methods)) {
+        assert.ok(!seen.has(key), `${groupName}/${modName}.js collides with ${seen.get(key)} on method "${key}"`)
+        seen.set(key, modName)
+      }
+    }
+  }
+  assertDisjoint('pages/index', [
     ['review', require(path.join(ROOT, 'pages/index/review.js')).createReviewMethods(stubDeps)],
     ['supplement', require(path.join(ROOT, 'pages/index/supplement.js')).createSupplementMethods(stubDeps)],
     ['dailyCare', require(path.join(ROOT, 'pages/index/dailyCare.js')).createDailyCareMethods(stubDeps)],
     ['quickFeed', require(path.join(ROOT, 'pages/index/quickFeed.js')).createQuickFeedMethods(stubDeps)]
-  ]
-  const seen = new Map()
-  for (const [modName, methods] of indexModules) {
-    for (const key of Object.keys(methods)) {
-      assert.ok(!seen.has(key), `pages/index/${modName}.js collides with ${seen.get(key)} on method "${key}"`)
-      seen.set(key, modName)
-    }
-  }
-
+  ])
+  assertDisjoint('pages/sleep', [
+    ['nightRating', require(path.join(ROOT, 'pages/sleep/nightRating.js')).createNightRatingMethods(stubDeps)],
+    ['napForm', require(path.join(ROOT, 'pages/sleep/napForm.js')).createNapFormMethods(stubDeps)]
+  ])
+  assertDisjoint('pages/add', [
+    ['solidFoodPicker', require(path.join(ROOT, 'pages/add/solidFoodPicker.js')).createSolidFoodPickerMethods(stubDeps)],
+    ['trialSync', require(path.join(ROOT, 'pages/add/trialSync.js')).createTrialSyncMethods(stubDeps)]
+  ])
   const sleepStatsMod = require(path.join(ROOT, 'pages/stats/sleepStats.js')).createSleepStatsMethods(stubDeps)
+  const feedingChartMod = require(path.join(ROOT, 'pages/stats/feedingChart.js')).createFeedingChartMethods(stubDeps)
   assert.ok(Object.keys(sleepStatsMod).length >= 10, 'pages/stats/sleepStats.js should export sleep stats methods')
+  assert.ok(Object.keys(feedingChartMod).length >= 10, 'pages/stats/feedingChart.js should export chart methods')
+  assertDisjoint('pages/stats', [
+    ['sleepStats', sleepStatsMod],
+    ['feedingChart', feedingChartMod]
+  ])
+
+  const { mergePageModules } = require(path.join(ROOT, 'utils/mergePageModules.js'))
+  assert.throws(() => mergePageModules('demo', { dup() {} }, { dup() {} }), /Duplicate demo page property: dup/)
 })
 
-test('reloading pages/index/index.js injects fresh pageSnapshot into all extracted sub-modules', async () => {
+test('reloading split entry pages injects fresh pageSnapshot into all extracted sub-modules', async () => {
   // First load warms sub-module require.cache entries
   loadPageDef(path.join(ROOT, 'pages/index/index.js'))
-  // Now evict ONLY pageSnapshot.js and pages/index/index.js (mirroring existing tests)
+  loadPageDef(path.join(ROOT, 'pages/sleep/sleep.js'))
+  loadPageDef(path.join(ROOT, 'pages/add/add.js'))
+  // Now evict ONLY pageSnapshot.js and entry pages (mirroring existing tests)
   const snapshotPath = require.resolve(path.join(ROOT, 'utils/pageSnapshot.js'))
   delete require.cache[snapshotPath]
   const freshSnapshot = require(snapshotPath)
   const indexDef = loadPageDef(path.join(ROOT, 'pages/index/index.js'))
+  const sleepDef = loadPageDef(path.join(ROOT, 'pages/sleep/sleep.js'))
+  const addDef = loadPageDef(path.join(ROOT, 'pages/add/add.js'))
 
   const prevWx = global.wx
   global.wx = {
@@ -221,7 +248,7 @@ test('reloading pages/index/index.js injects fresh pageSnapshot into all extract
     removeStorage({ success }) { if (success) success() },
     showToast() {},
     cloud: {
-      callFunction: () => Promise.resolve({ result: { success: true } })
+      callFunction: () => Promise.resolve({ result: { success: true, data: [] } })
     }
   }
   try {
@@ -242,7 +269,39 @@ test('reloading pages/index/index.js injects fresh pageSnapshot into all extract
     }
     page.toggleSupplementTaken()
     await new Promise(resolve => setImmediate(resolve))
-    assert.strictEqual(freshSnapshot.read('supplement', 'k1'), null, 'sub-module must invalidate the freshly reloaded pageSnapshot instance')
+    assert.strictEqual(freshSnapshot.read('supplement', 'k1'), null, 'index sub-module must invalidate the freshly reloaded pageSnapshot instance')
+
+    freshSnapshot.write('sleep', 'k2', [])
+    const sleepPage = {
+      ...sleepDef,
+      _active: true,
+      _unloaded: false,
+      data: {
+        ...JSON.parse(JSON.stringify(sleepDef.data)),
+        familyCode: 'FAM',
+        today,
+        selectedDate: today,
+        nightReady: true,
+        summary: { nightRating: { rating: 'good', startDate: today, note: '' } }
+      },
+      setData(patch) { Object.assign(this.data, patch) }
+    }
+    await sleepPage.clearNightRating()
+    assert.strictEqual(freshSnapshot.read('sleep', 'k2'), null, 'sleep sub-module must invalidate the freshly reloaded pageSnapshot instance')
+
+    let fetchedWithFresh = false
+    const origFetch = freshSnapshot.fetch
+    freshSnapshot.fetch = (...args) => { fetchedWithFresh = true; return origFetch.apply(freshSnapshot, args) }
+    const addPage = {
+      ...addDef,
+      _addActive: true,
+      _addGeneration: 1,
+      data: { ...JSON.parse(JSON.stringify(addDef.data)), date: today },
+      setData(patch) { Object.assign(this.data, patch) }
+    }
+    await addPage.loadSolidFoodQuickTags()
+    freshSnapshot.fetch = origFetch
+    assert.strictEqual(fetchedWithFresh, true, 'add sub-module must use the freshly reloaded pageSnapshot instance')
   } finally {
     global.wx = prevWx
   }
