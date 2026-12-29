@@ -28,7 +28,6 @@ App({
   },
 
   globalData: {
-    userInfo: null,
-    cryAlertTemplateId: localConfig.cryAlertTemplateId || ''
+    userInfo: null
   }
 })

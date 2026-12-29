@@ -534,7 +534,7 @@ test('index page resets supplement on day rollover, rejects failed fallback revi
     const reminderCache = require('../utils/feedingReminderCache.js')
     storage.set(reminderCache.getKey('FAM', '2026-12-20'), { daytime: { minutes: 240 }, nighttime: { minutes: 240 } })
     storage.set(reminderCache.getKey('FAM', '2026-12-21'), { daytime: { minutes: 240 }, nighttime: { minutes: 240 } })
-    global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+    global.getApp = () => ({ globalData: {} })
     global.wx = {
       getStorageSync: k => storage.get(k) || '',
       setStorageSync: (k, v) => storage.set(k, v),

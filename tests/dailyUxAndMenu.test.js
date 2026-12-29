@@ -115,7 +115,7 @@ test('home page supports prevDay, nextDay clamping at today, viewReviewDay and v
   delete require.cache[require.resolve('../pages/index/index.js')]
   let def
   global.Page = v => { def = v }
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   require('../pages/index/index.js')
   const page = { ...def, data: JSON.parse(JSON.stringify(def.data)), setData(p, cb) { Object.assign(this.data, p); if (cb) cb() } }
   page.onShow()
@@ -413,7 +413,7 @@ test('home refreshes vaccine alert when reopened on a historical date and return
   delete require.cache[require.resolve('../pages/index/index.js')]
   let def
   global.Page = v => { def = v }
-  global.getApp = () => ({ globalData: { cryAlertTemplateId: '' } })
+  global.getApp = () => ({ globalData: {} })
   require('../pages/index/index.js')
   const page = {
     ...def,

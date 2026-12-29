@@ -55,9 +55,6 @@ Page(mergePageModules(reviewMethods, supplementMethods, dailyCareMethods, quickF
     quickWaterMl: '',
     quickRetryAt: '',
     quickSaving: false,
-    // 哭声提醒已下线：入口默认关闭，恢复时改成 true
-    cryAlertEnabled: false,
-    cryAlertTemplateId: '',
     babyBirthDate: '',
     babyDays: 0,
     babyAgeText: '',
@@ -164,8 +161,7 @@ Page(mergePageModules(reviewMethods, supplementMethods, dailyCareMethods, quickF
       familyCode,
       todayDate: today,
       currentDate,
-      dailyCareSaving: !!this._dailyCareSavingOp,
-      cryAlertTemplateId: getApp().globalData.cryAlertTemplateId || ''
+      dailyCareSaving: !!this._dailyCareSavingOp
     })
 
     if (this.data.dailyCareCard.visible) {
@@ -594,42 +590,6 @@ Page(mergePageModules(reviewMethods, supplementMethods, dailyCareMethods, quickF
 
   goAdd() {
     wx.navigateTo({ url: '/pages/add/add' })
-  },
-
-  enableCryAlert() {
-    const templateId = this.data.cryAlertTemplateId
-    if (!templateId || templateId === 'YOUR_CRY_ALERT_TEMPLATE_ID') {
-      wx.showToast({ title: '请先配置哭声提醒模板', icon: 'none' })
-      return
-    }
-
-    wx.requestSubscribeMessage({
-      tmplIds: [templateId],
-      success: result => {
-        if (result[templateId] !== 'accept') {
-          wx.showToast({ title: '未授权哭声提醒', icon: 'none' })
-          return
-        }
-
-        wx.cloud.callFunction({
-          name: 'cryAlertSubscription',
-          data: { action: 'grant', templateId }
-        }).then(res => {
-          if (res.result && res.result.success) {
-            wx.showToast({ title: '哭声提醒已开启', icon: 'success' })
-          } else {
-            wx.showToast({ title: '提醒授权保存失败', icon: 'none' })
-          }
-        }).catch(err => {
-          console.error(err)
-          wx.showToast({ title: '提醒授权保存失败', icon: 'none' })
-        })
-      },
-      fail: err => {
-        console.error(err)
-        wx.showToast({ title: '提醒授权失败', icon: 'none' })
-      }
-    })
   },
 
   goBatch() {

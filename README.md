@@ -66,8 +66,7 @@
 ```javascript
 module.exports = {
   cloudEnv: 'your-cloud-env-id',
-  familyCode: 'YOUR_RANDOM_FAMILY_CODE',
-  cryAlertTemplateId: '' // 可选；哭声提醒入口默认关闭
+  familyCode: 'YOUR_RANDOM_FAMILY_CODE'
 }
 ```
 
@@ -88,11 +87,7 @@ module.exports = {
 
 `homeSummary` 聚合当天记录、昨日回顾和补剂状态。没有间隔建议缓存时，建议使用独立后台请求，不阻塞今日记录。聚合函数未部署时，首页会回退到现有独立接口。
 
-`initFamily` 是历史初始化脚本，日常不需要部署。旧 `fixDates`、`fixFamilyCode` 入口已停用，避免误调用后跨家庭改写记录；若以前部署过这两个函数，需要上传当前停用版本。
-
-如需使用哭声订阅提醒，先将 `cryAlertSubscription` 和 `cryAlertWebhook` 目录下各自的 `config.js.example` 复制为同目录的 `config.js`，填写模板信息，在后者设置独立的随机密钥，再部署这两个函数。Webhook 缺少配置、密钥为空或沿用旧示例占位值时，HTTP 请求将返回 401。请勿提交实际配置。
-
-> 首页的「哭声提醒」入口默认关闭（`pages/index/index.js` 的 `cryAlertEnabled`）。如需启用，完成对应云端配置后将其改为 `true`，再重新编译前端。
+`initFamily`、`fixDates`、`fixFamilyCode` 均为已停用的历史一次性脚本，日常不需要部署，避免误调用后跨家庭改写记录。
 
 ### 从旧版升级
 
@@ -176,7 +171,7 @@ module.exports = {
 npm test
 ```
 
-本次更新已通过 **65/65 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、头围与 WHO 曲线、6–24 月里程碑、儿保综合摘要、发热用药、日常调理与排便对照、睡眠追踪、离线备份导出及全仓契约守门测试。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
+本次更新已通过 **64/64 个测试文件**，涵盖记录校验、分页、日期、辅食与试吃联动、家庭缓存隔离、后台响应竞态、图表、头围与 WHO 曲线、6–24 月里程碑、儿保综合摘要、发热用药、日常调理与排便对照、睡眠追踪、离线备份导出及全仓契约守门测试。GitHub Actions 会在推送 `main` 或提交 Pull Request 时运行同一命令。
 
 页面改动还使用微信自带编译器检查 WXML/WXSS，并以 320px、375px 浏览器预览检查布局；这些检查不替代真机验证。修改云函数后仍需部署对应函数，修改前端后重新编译。
 
