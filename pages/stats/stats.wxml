@@ -197,7 +197,7 @@
       </view>
 
       <view class="cal-hint-row">
-        <text class="cal-hint-text">{{sleepShowDetail ? '详细显示：前半夜+后半夜（01:00 分界）' : '日期按起床当天计（如 25 日 = 24 日晚）'}}</text>
+        <text class="cal-hint-text">{{sleepShowDetail ? '详细显示：前半夜+后半夜（01:00 分界，按入睡当晚计）' : '按入睡当晚计（同日喂养与当晚睡眠对齐）'}}</text>
         <text wx:if="{{sleepLoading}}" class="cal-loading-text">同步中…</text>
       </view>
 
@@ -235,11 +235,11 @@
           </view>
           <view class="cal-legend-item">
             <view class="cal-dot dot-fair"></view>
-            <text>良 2-3次</text>
+            <text>良 各&lt;2次</text>
           </view>
           <view class="cal-legend-item">
             <view class="cal-dot dot-poor"></view>
-            <text>差 4次+</text>
+            <text>差 任一半≥2</text>
           </view>
         </view>
         <view class="cal-detail-switch {{sleepShowDetail ? 'on' : ''}}" bindtap="toggleSleepDetail">
@@ -252,19 +252,20 @@
       <view class="cal-day-detail" wx:if="{{selectedSleepDay}}">
         <view class="cal-detail-head">
           <view class="cal-detail-date-wrap">
-            <text class="cal-detail-date">{{selectedSleepDay.date}}</text>
-            <text wx:if="{{selectedSleepDay.isToday}}" class="cal-today-tag">今天</text>
+            <text class="cal-detail-date">{{selectedSleepDay.date}}{{selectedSleepDay.canEditNight ? ' 晚' : ''}}</text>
+            <text wx:if="{{selectedSleepDay.isLastNight}}" class="cal-today-tag">昨晚</text>
+            <text wx:elif="{{selectedSleepDay.isToday}}" class="cal-today-tag">今天</text>
             <text wx:if="{{selectedSleepDay.rating}}" class="sleep-grade-chip chip-{{selectedSleepDay.rating}}">
               <text class="sleep-chip-dot"></text>{{selectedSleepDay.ratingLabel}}{{selectedSleepDay.ratingManual ? '(手动)' : ''}}{{selectedSleepDay.wakeCountText ? ' · ' + selectedSleepDay.wakeCountText : ''}}
             </text>
-            <text wx:else class="sleep-grade-chip chip-none">未记录</text>
+            <text wx:else class="sleep-grade-chip chip-none">{{selectedSleepDay.canEditNight ? '未记录' : '今晚待记录'}}</text>
           </view>
-          <text class="cal-detail-action" data-date="{{selectedSleepDay.date}}" bindtap="goSleepForDate">{{selectedSleepDay.rating ? '修改 ›' : '补记 ›'}}</text>
+          <text class="cal-detail-action" data-date="{{selectedSleepDay.date}}" data-wake-date="{{selectedSleepDay.wakeDate}}" bindtap="goSleepForDate">{{selectedSleepDay.canEditNight ? (selectedSleepDay.rating ? '修改 ›' : '补记 ›') : '记小睡 ›'}}</text>
         </view>
         <view class="cal-detail-meta half-link" wx:if="{{selectedSleepDay.halfWakeDetailText}}">🌙 {{selectedSleepDay.halfWakeDetailText}}</view>
         <view class="cal-detail-meta" wx:if="{{selectedSleepDay.note}}">📝 {{selectedSleepDay.note}}</view>
         <view class="cal-detail-meta" wx:if="{{selectedSleepDay.napCount > 0}}">☀️ 当日小睡 {{selectedSleepDay.napCount}} 次{{selectedSleepDay.napText ? ' · ' + selectedSleepDay.napText : ''}}</view>
-        <view class="cal-detail-meta feeding-link" wx:if="{{selectedSleepDay.prevDayFeedingText}}">🍼 {{selectedSleepDay.prevDayFeedingText}}</view>
+        <view class="cal-detail-meta feeding-link" wx:if="{{selectedSleepDay.dayFeedingText}}">🍼 {{selectedSleepDay.dayFeedingText}}</view>
       </view>
     </view>
 
@@ -344,7 +345,7 @@
     <view class="card sleep-list-card">
       <view class="list-title">{{sleepMonthLabel}} 夜间明细</view>
       <block wx:if="{{sleepNightItems.length > 0}}">
-        <view class="sleep-day-row" wx:for="{{sleepNightItems}}" wx:key="date" data-date="{{item.date}}" bindtap="goSleepForDate">
+        <view class="sleep-day-row" wx:for="{{sleepNightItems}}" wx:key="date" data-date="{{item.date}}" data-wake-date="{{item.wakeDate}}" bindtap="goSleepForDate">
           <view class="sleep-day-left">
             <view class="sleep-day-top">
               <view class="cal-dot dot-{{item.rating}}"></view>

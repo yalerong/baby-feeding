@@ -9,16 +9,16 @@ const SECOND_HALF_LABEL = '后半夜'
 const SECOND_HALF_RANGE = '01:00–起床'
 
 const NIGHT_RATING_OPTIONS = [
-  { value: 'good', label: '优', emoji: '🟢', color: '#38B764', desc: '夜醒 0–1 次' },
-  { value: 'fair', label: '良', emoji: '🟡', color: '#F5B427', desc: '夜醒 2–3 次' },
-  { value: 'poor', label: '差', emoji: '🔴', color: '#EE5D52', desc: '夜醒 4 次及以上' }
+  { value: 'good', label: '优', emoji: '🟢', color: '#38B764', desc: '总夜醒 0–1 次' },
+  { value: 'fair', label: '良', emoji: '🟡', color: '#F5B427', desc: '前/后半夜各 < 2 次' },
+  { value: 'poor', label: '差', emoji: '🔴', color: '#EE5D52', desc: '任一半夜 ≥ 2 次' }
 ]
 
 const NIGHT_WAKE_QUICK_OPTIONS = [
   { count: 0, label: '0次', rating: 'good' },
   { count: 1, label: '1次', rating: 'good' },
   { count: 2, label: '2次', rating: 'fair' },
-  { count: 3, label: '3次', rating: 'fair' },
+  { count: 3, label: '3次', rating: 'poor' },
   { count: 4, label: '4次', rating: 'poor' },
   { count: 5, label: '5次', rating: 'poor' }
 ]
@@ -91,11 +91,17 @@ function extractNightWakeMetrics(record) {
   }
 }
 
-function ratingFromWakeCount(wakeCount) {
+function ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount) {
+  const halves = normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
+  if (halves.valid && halves.hasBreakdown) {
+    if (halves.total <= 1) return 'good'
+    if (halves.first < 2 && halves.second < 2) return 'fair'
+    return 'poor'
+  }
   const count = normalizeWakeCount(wakeCount)
   if (count === null) return ''
   if (count <= 1) return 'good'
-  if (count <= 3) return 'fair'
+  if (count === 2) return 'fair'
   return 'poor'
 }
 
@@ -112,8 +118,10 @@ function nextNightRating(rating) {
 function getEffectiveNightRating(record) {
   if (!record) return ''
   if (record.ratingManual && getNightRatingMeta(record.rating)) return record.rating
-  const { wakeCount } = extractNightWakeMetrics(record)
-  if (wakeCount !== null) return ratingFromWakeCount(wakeCount)
+  const metrics = extractNightWakeMetrics(record)
+  if (metrics.wakeCount !== null) {
+    return ratingFromWakeCount(metrics.wakeCount, metrics.firstHalfWakeCount, metrics.secondHalfWakeCount)
+  }
   return getNightRatingMeta(record.rating) ? record.rating : ''
 }
 
@@ -208,7 +216,9 @@ function getNightRatingForDate(records, date) {
   const meta = getNightRatingMeta(rating)
   if (!meta) return null
   const metrics = extractNightWakeMetrics(match)
-  const autoRating = metrics.wakeCount !== null ? ratingFromWakeCount(metrics.wakeCount) : ''
+  const autoRating = metrics.wakeCount !== null
+    ? ratingFromWakeCount(metrics.wakeCount, metrics.firstHalfWakeCount, metrics.secondHalfWakeCount)
+    : ''
   const ratingManual = Boolean(match.ratingManual && autoRating && rating !== autoRating)
   return {
     ...match,
@@ -387,6 +397,13 @@ function formatUtcDate(d) {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
 }
 
+function shiftUtcDateStr(dateStr, deltaDays) {
+  const match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return ''
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + (parseInt(deltaDays, 10) || 0))
+  return formatUtcDate(new Date(ms))
+}
+
 function parseMonthStr(monthStr, fallbackToday = dateUtil.todayStr()) {
   const match = String(monthStr || '').match(/^(\d{4})-(\d{2})$/)
   if (match) {
@@ -425,22 +442,28 @@ function shiftMonth(monthStr, delta, fallbackToday = dateUtil.todayStr()) {
 function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr()) {
   const bounds = getMonthBounds(monthStr, todayStr)
   const { month, year, monthNum, label, startDate, endDateExclusive } = bounds
+  const latestNightDate = todayStr ? shiftUtcDateStr(todayStr, -1) : ''
   const nightByDate = new Map()
   const napByDate = new Map()
 
   ;(records || []).forEach(r => {
     if (!r || r.ongoing || !r.startDate) return
-    if (r.startDate < startDate || r.startDate >= endDateExclusive) return
     if (isNightRatingRecord(r)) {
-      if (nightByDate.has(r.startDate)) return
+      // 夜间睡眠按起床日 startDate 存储，在月历中归属到入睡当晚（startDate - 1 天），与当日白天喂养/小睡对齐。
+      const nightDate = shiftUtcDateStr(r.startDate, -1)
+      if (!nightDate || nightDate < startDate || nightDate >= endDateExclusive) return
+      if (nightByDate.has(nightDate)) return
       const rating = getEffectiveNightRating(r)
       const meta = getNightRatingMeta(rating)
       if (!meta) return
       const metrics = extractNightWakeMetrics(r)
-      const autoRating = metrics.wakeCount !== null ? ratingFromWakeCount(metrics.wakeCount) : ''
+      const autoRating = metrics.wakeCount !== null
+        ? ratingFromWakeCount(metrics.wakeCount, metrics.firstHalfWakeCount, metrics.secondHalfWakeCount)
+        : ''
       const ratingManual = Boolean(r.ratingManual && autoRating && rating !== autoRating)
-      nightByDate.set(r.startDate, {
-        date: r.startDate,
+      nightByDate.set(nightDate, {
+        date: nightDate,
+        wakeDate: r.startDate,
         rating,
         ratingManual,
         ratingLabel: meta.label,
@@ -463,6 +486,7 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
       })
       return
     }
+    if (r.startDate < startDate || r.startDate >= endDateExclusive) return
     if (classifySleep(r.startTime) === 'daytime') {
       const mins = typeof r.durationMinutes === 'number' && Number.isFinite(r.durationMinutes)
         ? r.durationMinutes
@@ -482,15 +506,19 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
   for (let i = 0; i < totalCells; i += 1) {
     const d = new Date(Date.UTC(year, monthNum - 1, 1 - firstWeekday + i))
     const date = formatUtcDate(d)
+    const wakeDate = shiftUtcDateStr(date, 1)
     const inMonth = d.getUTCFullYear() === year && (d.getUTCMonth() + 1) === monthNum
     const night = inMonth ? (nightByDate.get(date) || null) : null
     const nap = inMonth ? (napByDate.get(date) || null) : null
     cells.push({
       date,
+      wakeDate,
       day: d.getUTCDate(),
       inMonth,
       isToday: Boolean(todayStr && date === todayStr),
+      isLastNight: Boolean(latestNightDate && date === latestNightDate),
       isFuture: Boolean(todayStr && date > todayStr),
+      canEditNight: Boolean(!todayStr || wakeDate <= todayStr),
       rating: night ? night.rating : '',
       ratingManual: night ? night.ratingManual : false,
       ratingLabel: night ? night.ratingLabel : '',
@@ -535,7 +563,7 @@ function buildSleepCalendarMonth(records, monthStr, todayStr = dateUtil.todayStr
     const nap = napByDate.get(night.date)
     nightItems.push({
       ...night,
-      shortDate: night.date.slice(5),
+      shortDate: `${night.date.slice(5)} 晚`,
       napCount: nap ? nap.count : 0,
       napText: nap && nap.minutes > 0 ? formatDuration(nap.minutes) : ''
     })

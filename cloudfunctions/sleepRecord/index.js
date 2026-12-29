@@ -25,9 +25,14 @@ function parseWakeCount(value) {
   return null
 }
 
-function ratingFromWakeCount(wakeCount) {
+function ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount) {
+  if (Number.isInteger(firstHalfWakeCount) && Number.isInteger(secondHalfWakeCount)) {
+    if (wakeCount <= 1) return 'good'
+    if (firstHalfWakeCount < 2 && secondHalfWakeCount < 2) return 'fair'
+    return 'poor'
+  }
   if (wakeCount <= 1) return 'good'
-  if (wakeCount <= 3) return 'fair'
+  if (wakeCount === 2) return 'fair'
   return 'poor'
 }
 
@@ -465,7 +470,7 @@ exports.main = async event => {
           }
         }
         wakeCount = halfSum
-        const autoRating = ratingFromWakeCount(wakeCount)
+        const autoRating = ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount)
         if (data.ratingManual === true && NIGHT_RATINGS.includes(data.rating) && data.rating !== autoRating) {
           rating = data.rating
           ratingManual = true

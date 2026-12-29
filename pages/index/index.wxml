@@ -144,7 +144,7 @@
         </block>
         <block wx:else>
           <view class="review-sleep-rule-row">
-            <text class="review-sleep-rule">0–1优 · 2–3良 · 4+差（01:00 分界，点徽章微调）</text>
+            <text class="review-sleep-rule">0–1优 · 各&lt;2良 · 任一半≥2差（01:00 分界，点徽章微调）</text>
             <button
               class="review-whole-btn {{dailyReview.wakeCount === 0 && dailyReview.firstHalfWakeCount === 0 && dailyReview.secondHalfWakeCount === 0 ? 'selected' : ''}}"
               bindtap="selectReviewWholeNight"

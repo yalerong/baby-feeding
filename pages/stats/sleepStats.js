@@ -43,8 +43,8 @@ function emptySleepTrend() {
   }
 }
 
-function formatPrevDayFeeding(prevDate, stat) {
-  if (!prevDate || !stat) return ''
+function formatDayFeeding(date, stat) {
+  if (!date || !stat) return ''
   const parts = []
   const totalMilk = Number(stat.total) || 0
   const waterMl = Number(stat.waterMl) || 0
@@ -55,7 +55,7 @@ function formatPrevDayFeeding(prevDate, stat) {
   if (solidGrams > 0) parts.push(`辅食 ${solidGrams}g`)
   if (stoolCount > 0) parts.push(`大便 ${stoolCount}次`)
   if (!parts.length) return ''
-  return `前日(${prevDate.slice(5)})：${parts.join(' · ')}`
+  return `当日(${date.slice(5)})：${parts.join(' · ')}`
 }
 
 async function requestSleepRecords({ familyCode, startDate, endDateExclusive }) {
@@ -94,14 +94,17 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
       const familyCode = wx.getStorageSync('familyCode') || ''
       const today = dateUtil.todayStr()
       const currentMonth = today.slice(0, 7)
-      let baseMonth = monthOverride || this.data.sleepMonth || currentMonth
-      if (!monthOverride && this.data.sleepToday && this.data.sleepToday !== today && this.data.sleepMonth === this.data.sleepCurrentMonth) {
-        baseMonth = currentMonth
+      const latestNightDate = shiftDateStr(today, -1)
+      const latestNightMonth = latestNightDate ? latestNightDate.slice(0, 7) : currentMonth
+      let baseMonth = monthOverride || this.data.sleepMonth || latestNightMonth
+      if (!monthOverride && this.data.sleepToday && this.data.sleepToday !== today &&
+        (this.data.sleepMonth === this.data.sleepLatestNightMonth || this.data.sleepMonth === this.data.sleepCurrentMonth)) {
+        baseMonth = latestNightMonth
       }
       const requested = sleepLog.parseMonthStr(baseMonth, today)
       const month = requested > currentMonth ? currentMonth : requested
       const key = familyCode ? pageSnapshot.key({ operation: 'sleepMonth', familyCode, month, today }) : ''
-      return { familyCode, today, currentMonth, month, key }
+      return { familyCode, today, currentMonth, latestNightDate, latestNightMonth, month, key }
     },
 
     isCurrentSleepStats(context, seq) {
@@ -113,11 +116,13 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
 
     buildSelectedSleepDay(cell) {
       if (!cell || !cell.inMonth) return null
-      const prevDate = shiftDateStr(cell.date, -1)
-      const prevStat = this._sleepFeedByDate ? this._sleepFeedByDate.get(prevDate) : null
+      const dayStat = this._sleepFeedByDate ? this._sleepFeedByDate.get(cell.date) : null
       return {
         date: cell.date,
-        isToday: cell.isToday,
+        wakeDate: cell.wakeDate || shiftDateStr(cell.date, 1),
+        isToday: Boolean(cell.isToday),
+        isLastNight: Boolean(cell.isLastNight),
+        canEditNight: Boolean(cell.canEditNight),
         rating: cell.rating,
         ratingManual: Boolean(cell.ratingManual),
         ratingLabel: cell.ratingLabel,
@@ -131,13 +136,13 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         note: cell.note,
         napCount: cell.napCount,
         napText: cell.napText,
-        prevDayFeedingText: formatPrevDayFeeding(prevDate, prevStat)
+        dayFeedingText: formatDayFeeding(cell.date, dayStat)
       }
     },
 
     renderSleepMonth(records, context, preferredDate = '') {
       const calendar = sleepLog.buildSleepCalendarMonth(records, context.month, context.today)
-      const showTrend = context.month === context.currentMonth
+      const showTrend = context.month === context.latestNightMonth || context.month === context.currentMonth
       const trend = showTrend ? sleepLog.summarizeSleepTrend(records, context.today) : emptySleepTrend()
       this._sleepRawRecords = Array.isArray(records) ? records : []
       this._sleepVisibleKey = context.key
@@ -148,10 +153,14 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         : null
       let chosen = targetCell || null
       if (!chosen) {
-        if (context.month === context.currentMonth) {
-          chosen = calendar.cells.find(c => c.inMonth && c.date === context.today) || null
-        } else if (calendar.nightItems.length > 0) {
+        if (context.latestNightDate) {
+          chosen = calendar.cells.find(c => c.inMonth && c.date === context.latestNightDate) || null
+        }
+        if (!chosen && calendar.nightItems.length > 0) {
           chosen = calendar.cells.find(c => c.inMonth && c.date === calendar.nightItems[0].date) || null
+        }
+        if (!chosen && context.month === context.currentMonth) {
+          chosen = calendar.cells.find(c => c.inMonth && c.date === context.today) || null
         }
       }
       targetDate = chosen ? chosen.date : ''
@@ -160,6 +169,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         sleepMonth: calendar.month,
         sleepMonthLabel: calendar.monthLabel,
         sleepCurrentMonth: context.currentMonth,
+        sleepLatestNightMonth: context.latestNightMonth,
         sleepToday: context.today,
         sleepCalendarCells: calendar.cells,
         sleepSummary: calendar.summary,
@@ -224,6 +234,7 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
         sleepMonth: context.month,
         sleepMonthLabel: sleepLog.getMonthBounds(context.month, context.today).label,
         sleepCurrentMonth: context.currentMonth,
+        sleepLatestNightMonth: context.latestNightMonth,
         sleepToday: context.today,
         sleepLoadError: ''
       })
@@ -252,15 +263,19 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
 
       const bounds = sleepLog.getMonthBounds(context.month, context.today)
       let queryStart = bounds.startDate
-      if (context.month === context.currentMonth) {
+      // 月末当晚的夜间记录存在次月 1 日的 startDate 下，查询上界需多取 1 天。
+      let queryEndExclusive = shiftDateStr(bounds.endDateExclusive, 1) || bounds.endDateExclusive
+      if (context.month === context.latestNightMonth || context.month === context.currentMonth) {
         const trendStart = shiftDateStr(context.today, -13)
         if (trendStart && trendStart < queryStart) queryStart = trendStart
+        const tomorrow = shiftDateStr(context.today, 1)
+        if (tomorrow && tomorrow > queryEndExclusive) queryEndExclusive = tomorrow
       }
 
       return pageSnapshot.fetch('sleep', context.key, () => requestSleepRecords({
         familyCode: context.familyCode,
         startDate: queryStart,
-        endDateExclusive: bounds.endDateExclusive
+        endDateExclusive: queryEndExclusive
       })).then(records => {
         if (!this.isCurrentSleepStats(context, seq)) return
         this.renderSleepMonth(records, context, preferredDate)
@@ -311,18 +326,19 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
 
     goSleepTodayMonth() {
       const today = dateUtil.todayStr()
-      const currentMonth = today.slice(0, 7)
-      if (this.data.sleepMonth === currentMonth && !this.data.sleepLoadError) {
-        const cell = (this.data.sleepCalendarCells || []).find(c => c.inMonth && c.date === today)
+      const latestNightDate = shiftDateStr(today, -1) || today
+      const targetMonth = latestNightDate.slice(0, 7)
+      if (this.data.sleepMonth === targetMonth && !this.data.sleepLoadError) {
+        const cell = (this.data.sleepCalendarCells || []).find(c => c.inMonth && c.date === latestNightDate)
         if (cell) {
           this.setData({
-            selectedSleepDate: today,
+            selectedSleepDate: latestNightDate,
             selectedSleepDay: this.buildSelectedSleepDay(cell)
           })
         }
         return
       }
-      return this.loadSleepStats(currentMonth, today)
+      return this.loadSleepStats(targetMonth, latestNightDate)
     },
 
     onSleepDayTap(e) {
@@ -345,8 +361,15 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
     },
 
     goSleepForDate(e) {
-      const date = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || this.data.selectedSleepDate || ''
-      const url = date ? `/pages/sleep/sleep?date=${encodeURIComponent(date)}` : '/pages/sleep/sleep'
+      const ds = (e && e.currentTarget && e.currentTarget.dataset) || {}
+      const today = dateUtil.todayStr()
+      let wakeDate = ds.wakeDate || ''
+      if (!wakeDate) {
+        const nightDate = ds.date || this.data.selectedSleepDate || ''
+        wakeDate = nightDate ? shiftDateStr(nightDate, 1) : ''
+      }
+      if (wakeDate && today && wakeDate > today) wakeDate = today
+      const url = wakeDate ? `/pages/sleep/sleep?date=${encodeURIComponent(wakeDate)}` : '/pages/sleep/sleep'
       wx.navigateTo({ url })
     }
   }
@@ -355,6 +378,6 @@ function createSleepStatsMethods({ dateUtil, pageSnapshot, sleepLog }) {
 module.exports = {
   emptySleepSummary,
   emptySleepTrend,
-  formatPrevDayFeeding,
+  formatDayFeeding,
   createSleepStatsMethods
 }
