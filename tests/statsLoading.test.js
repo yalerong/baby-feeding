@@ -487,7 +487,7 @@ async function test(name, fn) {
     while (world.diskOperations.length) world.diskOperations.shift()()
   })
 
-  await test('sleep stats tab renders monthly calendar, trend, detail toggle, prev-day feeding link, and redraws feeding chart when returning', async () => {
+  await test('sleep stats tab aligns night calendar to sleep night date, matches same-day feeding, and redraws feeding chart when returning', async () => {
     const world = makeWorld()
     const navigated = []
     const page = world.page()
@@ -498,7 +498,7 @@ async function test(name, fn) {
     await flush()
     const drawsBeforeSleep = page.draws.length
 
-    // 切到睡眠统计页签：拉取本月 + 近 14 晚睡眠记录与前日喂养辅助上下文
+    // 切到睡眠统计页签：拉取本月（含月末当晚存于次月 1 日的记录）+ 近 14 晚与当日喂养辅助上下文
     page.switchStatsSection({ currentTarget: { dataset: { section: 'sleep' } } })
     await flush()
     assert.strictEqual(page.data.statsSection, 'sleep')
@@ -506,13 +506,16 @@ async function test(name, fn) {
     const sleepCall = world.calls.find(c => c.options.name === 'sleepRecord' && c.options.data.action === 'list')
     assert.ok(sleepCall, 'sleep section must query sleepRecord list')
     assert.strictEqual(sleepCall.options.data.startDate, '2026-10-01')
-    assert.strictEqual(sleepCall.options.data.endDateExclusive, '2026-11-01')
+    assert.strictEqual(sleepCall.options.data.endDateExclusive, '2026-11-02')
     sleepCall.resolve({
       result: {
         success: true,
         data: [
+          // 存于起床日 10-25 -> 归属入睡当晚 10-24（昨晚）
           { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
-          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false },
+          // 存于起床日 10-24 -> 归属入睡当晚 10-23（1+1 良）
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', note: '各醒一次', ongoing: false },
+          // 存于起床日 10-16 -> 归属入睡当晚 10-15（旧记录 4次 差）
           { _id: 'n3', recordType: 'night_rating', startDate: '2026-10-16', wakeCount: 4, rating: 'poor', note: '哭闹', ongoing: false }
         ]
       }
@@ -521,7 +524,10 @@ async function test(name, fn) {
       feedCall.resolve({
         result: {
           success: true,
-          dailyStats: [{ date: '2026-10-24', total: 720, breast: 0, formula: 720, waterMl: 60, stoolCount: 1 }]
+          dailyStats: [
+            { date: '2026-10-24', total: 720, breast: 0, formula: 720, waterMl: 60, stoolCount: 1 },
+            { date: '2026-10-23', total: 650, breast: 0, formula: 650, waterMl: 40, stoolCount: 2 }
+          ]
         }
       })
     }
@@ -534,24 +540,29 @@ async function test(name, fn) {
     assert.strictEqual(page.data.sleepSummary.poorCount, 1)
     assert.strictEqual(page.data.sleepSummary.halfWakeNights, 2)
     assert.strictEqual(page.data.sleepSummary.avgFirstHalfWake, 0.5)
-    assert.strictEqual(page.data.sleepSummary.avgSecondHalfWake, 1.5)
-    assert.strictEqual(page.data.sleepSummary.firstHalfPct, 25)
-    assert.strictEqual(page.data.sleepSummary.secondHalfPct, 75)
+    assert.strictEqual(page.data.sleepSummary.avgSecondHalfWake, 1)
+    assert.strictEqual(page.data.sleepSummary.firstHalfPct, 33)
+    assert.strictEqual(page.data.sleepSummary.secondHalfPct, 67)
     assert.strictEqual(page.data.sleepTrend.visible, true)
     assert.strictEqual(page.data.sleepTrend.tone, 'better')
     assert.ok(page.data.sleepTrend.halfSummary.includes('前半夜均 0.5 次'))
-    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
+    // 默认选中昨晚（10-24），并且喂养联动严格对齐当日（10-24），不再错位到前天
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-24')
+    assert.strictEqual(page.data.selectedSleepDay.isLastNight, true)
+    assert.strictEqual(page.data.selectedSleepDay.wakeDate, '2026-10-25')
     assert.strictEqual(page.data.selectedSleepDay.halfWakeDetailText, '前半夜(入睡–01:00) 0 次 · 后半夜(01:00–起床) 1 次')
-    const oct25Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-25')
-    const oct16Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-16')
-    assert.strictEqual(oct25Cell.wakeShortText, '0+1')
-    assert.strictEqual(oct16Cell.wakeShortText, '4次')
+    const oct24Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-24')
+    const oct15Cell = page.data.sleepCalendarCells.find(c => c.date === '2026-10-15')
+    assert.strictEqual(oct24Cell.wakeShortText, '0+1')
+    assert.strictEqual(oct15Cell.wakeShortText, '4次')
+    assert.strictEqual(page.data.sleepNightItems[0].date, '2026-10-24')
+    assert.strictEqual(page.data.sleepNightItems[0].wakeDate, '2026-10-25')
     assert.strictEqual(page.data.sleepNightItems[0].halfWakeCompactText, '前0+后1')
-    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('前日(10-24)'))
-    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('奶量 720ml'))
-    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('饮水 60ml'))
+    assert.ok(page.data.selectedSleepDay.dayFeedingText.includes('当日(10-24)'))
+    assert.ok(page.data.selectedSleepDay.dayFeedingText.includes('奶量 720ml'))
+    assert.ok(page.data.selectedSleepDay.dayFeedingText.includes('饮水 60ml'))
 
-    // 切上个月并拒绝跳到未来月份；点「今」可回到当月今天
+    // 切上个月并拒绝跳到未来月份；点「今」可回到当月昨晚
     page.nextSleepMonth()
     assert.strictEqual(page.data.sleepMonth, '2026-10', 'nextSleepMonth must not advance past current month')
     page.prevSleepMonth()
@@ -559,7 +570,7 @@ async function test(name, fn) {
     const sepCall = world.calls[world.calls.length - 1]
     assert.strictEqual(sepCall.options.name, 'sleepRecord')
     assert.strictEqual(sepCall.options.data.startDate, '2026-09-01')
-    assert.strictEqual(sepCall.options.data.endDateExclusive, '2026-10-01')
+    assert.strictEqual(sepCall.options.data.endDateExclusive, '2026-10-02')
     sepCall.resolve({ result: { success: true, data: [] } })
     await flush()
     assert.strictEqual(page.data.sleepMonth, '2026-09')
@@ -571,26 +582,30 @@ async function test(name, fn) {
       result: {
         success: true,
         data: [
-          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
-          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false }
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', note: '各醒一次', ongoing: false }
         ]
       }
     })
     await flush()
     assert.strictEqual(page.data.sleepMonth, '2026-10')
-    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
-
-    // 点击未来日期被忽略，点击历史日期切换选中并可带日期跳转编辑
-    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-28' } } })
-    assert.strictEqual(page.data.selectedSleepDate, '2026-10-25')
-    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-24' } } })
     assert.strictEqual(page.data.selectedSleepDate, '2026-10-24')
+
+    // 点击未来日期被忽略，点击历史日期（10-23 晚）切换选中并按对应起床日（10-24）跳转编辑
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-28' } } })
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-24')
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-23' } } })
+    assert.strictEqual(page.data.selectedSleepDate, '2026-10-23')
+    assert.ok(page.data.selectedSleepDay.dayFeedingText.includes('当日(10-23)') && page.data.selectedSleepDay.dayFeedingText.includes('奶量 650ml'))
     page.toggleSleepDetail()
     assert.strictEqual(page.data.sleepShowDetail, true)
-    page.goSleepForDate({ currentTarget: { dataset: { date: '2026-10-24' } } })
+    page.goSleepForDate({ currentTarget: { dataset: { date: '2026-10-23', wakeDate: '2026-10-24' } } })
     assert.strictEqual(navigated[0], '/pages/sleep/sleep?date=2026-10-24')
+    // 点今天（10-25，今晚未睡）跳转时限幅到今天（用于记今日小睡），不得传未来日期
+    page.goSleepForDate({ currentTarget: { dataset: { date: '2026-10-25', wakeDate: '2026-10-26' } } })
+    assert.strictEqual(navigated[1], '/pages/sleep/sleep?date=2026-10-25')
 
-    // 离开修改喂养记录后回到睡眠统计，必须重新校验前日喂养上下文；切回喂养统计时重绘并重新拉取喂养数据
+    // 离开修改喂养记录后回到睡眠统计，必须重新校验当日喂养上下文；切回喂养统计时重绘并重新拉取喂养数据
     page.onHide()
     world.snapshots.clear()
     page.onShow()
@@ -602,8 +617,8 @@ async function test(name, fn) {
       result: {
         success: true,
         data: [
-          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
-          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 3, rating: 'fair', note: '喝夜奶', ongoing: false }
+          { _id: 'n1', recordType: 'night_rating', startDate: '2026-10-25', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '自主接觉', ongoing: false },
+          { _id: 'n2', recordType: 'night_rating', startDate: '2026-10-24', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', note: '各醒一次', ongoing: false }
         ]
       }
     })
@@ -614,8 +629,8 @@ async function test(name, fn) {
       }
     })
     await flush()
-    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-25' } } })
-    assert.ok(page.data.selectedSleepDay.prevDayFeedingText.includes('奶量 810ml'), 'selected day must show refreshed prev-day feeding')
+    page.onSleepDayTap({ currentTarget: { dataset: { date: '2026-10-24' } } })
+    assert.ok(page.data.selectedSleepDay.dayFeedingText.includes('奶量 810ml'), 'selected day must show refreshed same-day feeding')
 
     // 切回喂养统计时先重绘 canvas，同时后台刷新喂养统计
     const callsBeforeReturn = world.calls.length
@@ -629,6 +644,29 @@ async function test(name, fn) {
     world.calls[world.calls.length - 1].resolve({ result: { success: true, dailyStats: [daily('2026-10-24', 810)] } })
     await flush()
     assert.strictEqual(page.data.stats.totalMilk, 810)
+
+    // 每月 1 日打开睡眠统计时默认展示上月（含上月末晚），避免月初空白页
+    const firstOfMonthWorld = makeWorld()
+    firstOfMonthWorld.today = '2026-11-01'
+    const firstPage = firstOfMonthWorld.page({ statsSection: 'sleep' })
+    firstPage.onShow()
+    await flush()
+    const firstSleepCall = firstOfMonthWorld.calls.find(c => c.options.name === 'sleepRecord')
+    assert.strictEqual(firstPage.data.sleepMonth, '2026-10')
+    assert.strictEqual(firstSleepCall.options.data.startDate, '2026-10-01')
+    assert.strictEqual(firstSleepCall.options.data.endDateExclusive, '2026-11-02')
+    firstSleepCall.resolve({
+      result: {
+        success: true,
+        data: [
+          { _id: 'oct31', recordType: 'night_rating', startDate: '2026-11-01', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', ongoing: false }
+        ]
+      }
+    })
+    await flush()
+    assert.strictEqual(firstPage.data.selectedSleepDate, '2026-10-31')
+    assert.strictEqual(firstPage.data.selectedSleepDay.rating, 'fair')
+    assert.strictEqual(firstPage.data.selectedSleepDay.wakeDate, '2026-11-01')
   })
 
   process.exitCode = failures ? 1 : 0

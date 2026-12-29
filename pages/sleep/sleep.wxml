@@ -20,7 +20,7 @@
       </view>
       <view class="summary-cell">
         <view class="summary-value rating-{{summary.nightRating ? summary.nightRating.rating : 'none'}}">{{summary.nightDisplayText}}</view>
-        <view class="summary-label">🌙 {{selectedDate === today ? '昨晚' : '前晚'}}睡眠{{summary.nightBreakdownText ? '（' + summary.nightBreakdownText + '）' : ''}}</view>
+        <view class="summary-label">🌙 {{selectedDate === today ? '昨晚' : nightDateShort + '晚'}}睡眠{{summary.nightBreakdownText ? '（' + summary.nightBreakdownText + '）' : ''}}</view>
       </view>
     </view>
     <view class="calendar-shortcut" bindtap="goSleepCalendar">
@@ -29,12 +29,12 @@
     </view>
   </view>
 
-  <!-- 昨晚夜醒详情（前半夜 + 后半夜自动求和评级：0-1优绿 / 2-3良黄 / 4+差红） -->
+  <!-- 昨晚夜醒详情（前半夜 + 后半夜自动评级：0-1优绿 / 前后各<2良黄 / 任一半>=2差红） -->
   <view class="card night-card">
     <view class="night-head">
       <view>
-        <view class="night-title">🌙 {{selectedDate === today ? '昨晚夜醒详情' : selectedDate + ' 前一晚夜醒详情'}}</view>
-        <view class="night-sub">以 01:00 分前后半夜，自动求和：0–1优(绿) · 2–3良(黄) · 4+差(红)</view>
+        <view class="night-title">🌙 {{selectedDate === today ? '昨晚（' + nightDateShort + '晚）夜醒详情' : nightDate + ' 晚夜醒详情'}}</view>
+        <view class="night-sub">以 01:00 分前后半夜：0–1次优(绿) · 前后各&lt;2次良(黄) · 任一半≥2次差(红)</view>
       </view>
       <text class="night-clear" wx:if="{{nightReady && summary.nightRating}}" bindtap="clearNightRating">清除</text>
     </view>

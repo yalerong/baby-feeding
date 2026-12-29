@@ -78,6 +78,8 @@ Page({
     familyCode: '',
     today: '',
     selectedDate: '',
+    nightDate: '',
+    nightDateShort: '',
     loading: false,
     nightReady: false,
     saving: false,
@@ -161,10 +163,13 @@ Page({
       })
     }
 
+    const nightDate = dateUtil.addDays(selectedDate, -1)
     this.setData({
       familyCode,
       today,
       selectedDate,
+      nightDate,
+      nightDateShort: nightDate ? nightDate.slice(5) : '',
       nightReady: false,
       saving: !!this._savingOp
     })
@@ -304,8 +309,11 @@ Page({
   switchDate(nextDate) {
     if (!nextDate || nextDate === this.data.selectedDate) return
     if (this.data.today && nextDate > this.data.today) return
+    const nightDate = dateUtil.addDays(nextDate, -1)
     this.setData({
       selectedDate: nextDate,
+      nightDate,
+      nightDateShort: nightDate ? nightDate.slice(5) : '',
       nightReady: false,
       nightDraft: emptyNightDraft(),
       nightWakeDirty: false,
@@ -345,7 +353,8 @@ Page({
       const app = getApp()
       if (app && app.globalData) {
         app.globalData.statsInitialSection = 'sleep'
-        if (this.data.selectedDate) app.globalData.statsInitialSleepMonth = this.data.selectedDate.slice(0, 7)
+        const targetMonth = (this.data.nightDate || this.data.selectedDate || '').slice(0, 7)
+        if (targetMonth) app.globalData.statsInitialSleepMonth = targetMonth
       }
     }
     wx.switchTab({ url: '/pages/stats/stats' })
@@ -375,7 +384,7 @@ Page({
   applyHalfWakeDraft(firstHalfWakeCount, secondHalfWakeCount) {
     const halves = sleepLog.normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
     if (!halves.valid || !halves.hasBreakdown) return
-    const rating = sleepLog.ratingFromWakeCount(halves.total)
+    const rating = sleepLog.ratingFromWakeCount(halves.total, halves.first, halves.second)
     const meta = sleepLog.getNightRatingMeta(rating)
     const nextDraft = {
       firstHalfWakeCount: halves.first,
@@ -449,7 +458,7 @@ Page({
     const meta = sleepLog.getNightRatingMeta(nextRating)
     if (!meta) return
     const autoRating = draft.wakeCount !== null && draft.wakeCount !== undefined
-      ? sleepLog.ratingFromWakeCount(draft.wakeCount)
+      ? sleepLog.ratingFromWakeCount(draft.wakeCount, draft.firstHalfWakeCount, draft.secondHalfWakeCount)
       : ''
     const nextDraft = {
       ...draft,
@@ -481,7 +490,13 @@ Page({
     const normalizedWake = halves.valid && halves.hasBreakdown
       ? halves.total
       : sleepLog.normalizeWakeCount(draft.wakeCount)
-    const autoRating = normalizedWake !== null ? sleepLog.ratingFromWakeCount(normalizedWake) : ''
+    const autoRating = normalizedWake !== null
+      ? sleepLog.ratingFromWakeCount(
+        normalizedWake,
+        halves.valid && halves.hasBreakdown ? halves.first : null,
+        halves.valid && halves.hasBreakdown ? halves.second : null
+      )
+      : ''
     const ratingManual = Boolean(draft.ratingManual && autoRating && draft.rating !== autoRating)
     const targetRating = noteOnly
       ? current.rating
@@ -548,7 +563,9 @@ Page({
             hasHalfBreakdown: Boolean(halves.valid && halves.hasBreakdown)
           }
       const finalRating = (returned && sleepLog.getEffectiveNightRating(returned)) || targetRating
-      const finalAuto = returnedMetrics.wakeCount !== null ? sleepLog.ratingFromWakeCount(returnedMetrics.wakeCount) : ''
+      const finalAuto = returnedMetrics.wakeCount !== null
+        ? sleepLog.ratingFromWakeCount(returnedMetrics.wakeCount, returnedMetrics.firstHalfWakeCount, returnedMetrics.secondHalfWakeCount)
+        : ''
       const finalManual = returned && returned.ratingManual !== undefined
         ? Boolean(returned.ratingManual && finalAuto && finalRating !== finalAuto)
         : ratingManual

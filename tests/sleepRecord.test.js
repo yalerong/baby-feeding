@@ -174,13 +174,21 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(ratedDay.nightRating.ratingLabel, '优')
   assert.strictEqual(ratedDay.nightDisplayText, '🟢 优')
 
-  // 夜醒次数自动映射规则：0-1 优、2-3 良、4+ 差，并支持手动微调与快捷标签
+  // 夜醒次数自动映射规则：总 0-1 优、前后各 <2（1+1）良、任一半夜 >=2（含无拆分 3+）差
   assert.strictEqual(sleepLog.ratingFromWakeCount(0), 'good')
   assert.strictEqual(sleepLog.ratingFromWakeCount(1), 'good')
   assert.strictEqual(sleepLog.ratingFromWakeCount(2), 'fair')
-  assert.strictEqual(sleepLog.ratingFromWakeCount(3), 'fair')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(3), 'poor')
   assert.strictEqual(sleepLog.ratingFromWakeCount(4), 'poor')
   assert.strictEqual(sleepLog.ratingFromWakeCount(8), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(0, 0, 0), 'good')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(1, 0, 1), 'good')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(1, 1, 0), 'good')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(2, 1, 1), 'fair')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(2, 0, 2), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(2, 2, 0), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(3, 1, 2), 'poor')
+  assert.strictEqual(sleepLog.ratingFromWakeCount(4, 2, 2), 'poor')
   assert.strictEqual(sleepLog.ratingFromWakeCount(-1), '')
   assert.strictEqual(sleepLog.ratingFromWakeCount(1.5), '')
   assert.strictEqual(sleepLog.ratingFromWakeCount(31), '')
@@ -202,26 +210,35 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(sleepLog.normalizeHalfWakeCounts(16, 15).valid, false)
   assert.strictEqual(sleepLog.formatHalfWakeCompact(1, 2), '前1+后2')
   assert.strictEqual(sleepLog.formatHalfWakeDetail(1, 2), '前半夜(入睡–01:00) 1 次 · 后半夜(01:00–起床) 2 次')
-  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, 1, 2, '良'), '1+2')
-  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, null, null, '良'), '3次')
+  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, 1, 2, '差'), '1+2')
+  assert.strictEqual(sleepLog.formatCalendarWakeShort(3, null, null, '差'), '3次')
   assert.strictEqual(sleepLog.formatCalendarWakeShort(null, null, null, '差'), '差')
 
-  const halfWakeDay = sleepLog.summarizeSleepForDate([
-    { _id: 'w_half', recordType: 'night_rating', startDate: '2026-12-18', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false }
+  const halfFairDay = sleepLog.summarizeSleepForDate([
+    { _id: 'w_half_fair', recordType: 'night_rating', startDate: '2026-12-18', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', note: '喝夜奶', ongoing: false }
   ], '2026-12-18')
-  assert.strictEqual(halfWakeDay.nightRating.hasHalfBreakdown, true)
-  assert.strictEqual(halfWakeDay.nightRating.firstHalfWakeCount, 1)
-  assert.strictEqual(halfWakeDay.nightRating.secondHalfWakeCount, 2)
-  assert.strictEqual(halfWakeDay.nightBreakdownText, '前1+后2')
-  assert.strictEqual(halfWakeDay.nightDisplayText, '🟡 良 · 3次')
+  assert.strictEqual(halfFairDay.nightRating.hasHalfBreakdown, true)
+  assert.strictEqual(halfFairDay.nightRating.firstHalfWakeCount, 1)
+  assert.strictEqual(halfFairDay.nightRating.secondHalfWakeCount, 1)
+  assert.strictEqual(halfFairDay.nightRating.rating, 'fair')
+  assert.strictEqual(halfFairDay.nightBreakdownText, '前1+后1')
+  assert.strictEqual(halfFairDay.nightDisplayText, '🟡 良 · 2次')
+
+  // 0+2 虽然总数也是 2 次，但后半夜 >= 2 次应自动判为差
+  const halfPoorDay = sleepLog.summarizeSleepForDate([
+    { _id: 'w_half_poor', recordType: 'night_rating', startDate: '2026-12-20', wakeCount: 2, firstHalfWakeCount: 0, secondHalfWakeCount: 2, rating: 'fair', ongoing: false }
+  ], '2026-12-20')
+  assert.strictEqual(halfPoorDay.nightRating.rating, 'poor')
+  assert.strictEqual(halfPoorDay.nightDisplayText, '🔴 差 · 2次')
 
   // 异常旧文档若前后半夜之和与 wakeCount 冲突，则退化为仅信任总次数
   const mismatchDay = sleepLog.getNightRatingForDate([
-    { _id: 'w_bad', recordType: 'night_rating', startDate: '2026-12-19', wakeCount: 3, firstHalfWakeCount: 2, secondHalfWakeCount: 2, rating: 'fair', ongoing: false }
+    { _id: 'w_bad', recordType: 'night_rating', startDate: '2026-12-19', wakeCount: 2, firstHalfWakeCount: 2, secondHalfWakeCount: 2, rating: 'fair', ongoing: false }
   ], '2026-12-19')
-  assert.strictEqual(mismatchDay.wakeCount, 3)
+  assert.strictEqual(mismatchDay.wakeCount, 2)
   assert.strictEqual(mismatchDay.hasHalfBreakdown, false)
   assert.strictEqual(mismatchDay.firstHalfWakeCount, null)
+  assert.strictEqual(mismatchDay.rating, 'fair')
 
   const manualOverrideDay = sleepLog.getNightRatingForDate([
     { _id: 'w2', recordType: 'night_rating', startDate: '2026-12-17', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'poor', ratingManual: true, note: '4点开始抱睡', ongoing: false }
@@ -241,13 +258,14 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   assert.strictEqual(recent.avgNapCount, 2)
   assert.strictEqual(recent.avgNapMinutes, 165)
 
-  // 月历构建：2027-01 含前后补齐共 42 格（2026-12-27 ~ 2027-02-06），红黄绿点点、前后半夜与月度汇总正确
+  // 月历构建：2027-01 含前后补齐共 42 格（2026-12-27 ~ 2027-02-06），按入睡当晚（startDate - 1 天）归属到当晚日期
   const janCal = sleepLog.buildSleepCalendarMonth([
-    { _id: 'c1', recordType: 'night_rating', startDate: '2027-01-01', wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'good', note: '整觉', ongoing: false },
-    { _id: 'c2', recordType: 'night_rating', startDate: '2027-01-08', wakeCount: 3, firstHalfWakeCount: 1, secondHalfWakeCount: 2, rating: 'fair', note: '喝夜奶', ongoing: false },
-    { _id: 'c2b', recordType: 'night_rating', startDate: '2027-01-09', wakeCount: 2, rating: 'fair', note: '旧总次数', ongoing: false },
-    { _id: 'c3', recordType: 'night_rating', startDate: '2027-01-10', rating: 'poor', note: '旧评级', ongoing: false },
-    { _id: 'c4', recordType: 'night_rating', startDate: '2026-12-31', wakeCount: 5, rating: 'poor', ongoing: false },
+    { _id: 'c0', recordType: 'night_rating', startDate: '2027-01-01', wakeCount: 5, rating: 'poor', ongoing: false }, // 实际为 2026-12-31 晚，不入 2027-01
+    { _id: 'c1', recordType: 'night_rating', startDate: '2027-01-02', wakeCount: 0, firstHalfWakeCount: 0, secondHalfWakeCount: 0, rating: 'good', note: '整觉', ongoing: false }, // 2027-01-01 晚
+    { _id: 'c2', recordType: 'night_rating', startDate: '2027-01-09', wakeCount: 2, firstHalfWakeCount: 1, secondHalfWakeCount: 1, rating: 'fair', note: '各醒一次', ongoing: false }, // 2027-01-08 晚
+    { _id: 'c2b', recordType: 'night_rating', startDate: '2027-01-10', wakeCount: 2, firstHalfWakeCount: 0, secondHalfWakeCount: 2, rating: 'poor', note: '后半夜醒2次', ongoing: false }, // 2027-01-09 晚
+    { _id: 'c3', recordType: 'night_rating', startDate: '2027-01-11', rating: 'poor', note: '旧评级', ongoing: false }, // 2027-01-10 晚
+    { _id: 'c_end', recordType: 'night_rating', startDate: '2027-02-01', wakeCount: 1, firstHalfWakeCount: 0, secondHalfWakeCount: 1, rating: 'good', note: '月末晚', ongoing: false }, // 2027-01-31 晚
     { _id: 'nap1', startDate: '2027-01-08', startTime: '13:00', endDate: '2027-01-08', endTime: '14:30', durationMinutes: 90, ongoing: false }
   ], '2027-01', '2027-01-15')
   assert.strictEqual(janCal.monthLabel, '2027年01月')
@@ -260,29 +278,40 @@ test('sleepLog calculates overnight durations, daytime/nighttime classification,
   const day8 = janCal.cells.find(c => c.date === '2027-01-08')
   const day9 = janCal.cells.find(c => c.date === '2027-01-09')
   const day10 = janCal.cells.find(c => c.date === '2027-01-10')
+  const day14 = janCal.cells.find(c => c.date === '2027-01-14')
+  const day15 = janCal.cells.find(c => c.date === '2027-01-15')
   const day20 = janCal.cells.find(c => c.date === '2027-01-20')
+  const day31 = janCal.cells.find(c => c.date === '2027-01-31')
   assert.strictEqual(day1.rating, 'good')
+  assert.strictEqual(day1.wakeDate, '2027-01-02')
   assert.strictEqual(day1.wakeShortText, '0+0')
   assert.strictEqual(day8.rating, 'fair')
-  assert.strictEqual(day8.wakeShortText, '1+2')
-  assert.strictEqual(day8.halfWakeCompactText, '前1+后2')
+  assert.strictEqual(day8.wakeShortText, '1+1')
+  assert.strictEqual(day8.halfWakeCompactText, '前1+后1')
   assert.strictEqual(day8.napMinutes, 90)
-  assert.strictEqual(day9.wakeShortText, '2次')
+  assert.strictEqual(day9.rating, 'poor')
+  assert.strictEqual(day9.wakeShortText, '0+2')
   assert.strictEqual(day10.rating, 'poor')
   assert.strictEqual(day10.wakeShortText, '差')
+  assert.strictEqual(day14.isLastNight, true)
+  assert.strictEqual(day14.canEditNight, true)
+  assert.strictEqual(day15.isToday, true)
+  assert.strictEqual(day15.canEditNight, false)
   assert.strictEqual(day20.isFuture, true)
-  assert.strictEqual(janCal.summary.recordedNights, 4)
-  assert.strictEqual(janCal.summary.goodCount, 1)
-  assert.strictEqual(janCal.summary.fairCount, 2)
-  assert.strictEqual(janCal.summary.poorCount, 1)
-  assert.strictEqual(janCal.summary.avgWakeCount, 1.7)
-  assert.strictEqual(janCal.summary.halfWakeNights, 2)
-  assert.strictEqual(janCal.summary.avgFirstHalfWake, 0.5)
+  assert.strictEqual(day31.rating, 'good')
+  assert.strictEqual(day31.wakeDate, '2027-02-01')
+  assert.strictEqual(janCal.summary.recordedNights, 5)
+  assert.strictEqual(janCal.summary.goodCount, 2)
+  assert.strictEqual(janCal.summary.fairCount, 1)
+  assert.strictEqual(janCal.summary.poorCount, 2)
+  assert.strictEqual(janCal.summary.avgWakeCount, 1.3)
+  assert.strictEqual(janCal.summary.halfWakeNights, 4)
+  assert.strictEqual(janCal.summary.avgFirstHalfWake, 0.3)
   assert.strictEqual(janCal.summary.avgSecondHalfWake, 1)
-  assert.strictEqual(janCal.summary.firstHalfPct, 33)
-  assert.strictEqual(janCal.summary.secondHalfPct, 67)
+  assert.strictEqual(janCal.summary.firstHalfPct, 20)
+  assert.strictEqual(janCal.summary.secondHalfPct, 80)
   assert.strictEqual(janCal.summary.napDays, 1)
-  assert.strictEqual(janCal.nightItems.map(i => i.date).join(','), '2027-01-10,2027-01-09,2027-01-08,2027-01-01')
+  assert.strictEqual(janCal.nightItems.map(i => i.date).join(','), '2027-01-31,2027-01-10,2027-01-09,2027-01-08,2027-01-01')
 
   // 近 7 晚 vs 前 7 晚趋势对比（含前后半夜均醒汇总）
   const trend = sleepLog.summarizeSleepTrend([
@@ -520,9 +549,12 @@ test('a rating-only change keeps a fresh note and explicitly clearing a note kee
   assert.strictEqual(autoGood.data.rating, 'good')
   assert.strictEqual(autoGood.data.ratingManual, false)
 
-  const autoFair = await save({ wakeCount: 3 })
+  const autoFair = await save({ wakeCount: 2 })
   assert.strictEqual(autoFair.data.rating, 'fair')
   assert.strictEqual(autoFair.data.note, '喝了一次奶', 'omitting note must keep previous note')
+
+  const autoPoorLegacy3 = await save({ wakeCount: 3 })
+  assert.strictEqual(autoPoorLegacy3.data.rating, 'poor')
 
   const manualPoor = await save({ wakeCount: 1, rating: 'poor', ratingManual: true })
   assert.strictEqual(manualPoor.data.wakeCount, 1)
@@ -536,16 +568,27 @@ test('a rating-only change keeps a fresh note and explicitly clearing a note kee
   assert.strictEqual(noteOnlyKeep.data.ratingManual, true)
   assert.strictEqual(noteOnlyKeep.data.note, '4点开始抱睡')
 
-  // 前半夜 + 后半夜自动求和、校验拦截、保留备注与 noteOnly 保护
+  // 前半夜 + 后半夜自动评级（1+1 良；0+2 或 1+2 差）、校验拦截、保留备注与 noteOnly 保护
   assert.strictEqual((await save({ firstHalfWakeCount: 1 })).success, false, 'single half without the other must fail')
   assert.strictEqual((await save({ firstHalfWakeCount: 16, secondHalfWakeCount: 15 })).success, false, 'sum > 30 must fail')
   assert.strictEqual((await save({ firstHalfWakeCount: 1, secondHalfWakeCount: 2, wakeCount: 4 })).success, false, 'mismatched wakeCount must fail')
+  const halfFairSaved = await save({ firstHalfWakeCount: 1, secondHalfWakeCount: 1 })
+  assert.strictEqual(halfFairSaved.success, true)
+  assert.strictEqual(halfFairSaved.data.wakeCount, 2)
+  assert.strictEqual(halfFairSaved.data.rating, 'fair')
+  assert.strictEqual(halfFairSaved.data.note, '4点开始抱睡', 'omitting note must preserve existing note')
+
+  const halfPoorTwoSaved = await save({ firstHalfWakeCount: 0, secondHalfWakeCount: 2 })
+  assert.strictEqual(halfPoorTwoSaved.success, true)
+  assert.strictEqual(halfPoorTwoSaved.data.wakeCount, 2)
+  assert.strictEqual(halfPoorTwoSaved.data.rating, 'poor')
+
   const halfSaved = await save({ firstHalfWakeCount: 1, secondHalfWakeCount: 2 })
   assert.strictEqual(halfSaved.success, true)
   assert.strictEqual(halfSaved.data.wakeCount, 3)
   assert.strictEqual(halfSaved.data.firstHalfWakeCount, 1)
   assert.strictEqual(halfSaved.data.secondHalfWakeCount, 2)
-  assert.strictEqual(halfSaved.data.rating, 'fair')
+  assert.strictEqual(halfSaved.data.rating, 'poor')
   assert.strictEqual(halfSaved.data.note, '4点开始抱睡', 'omitting note must preserve existing note')
 
   // noteOnly 即使误带额外字段也不应覆盖已存的前/后半夜次数

@@ -60,6 +60,7 @@ Page(mergePageModules(sleepStatsMethods, {
     sleepMonth: '',
     sleepMonthLabel: '',
     sleepCurrentMonth: '',
+    sleepLatestNightMonth: '',
     sleepToday: '',
     sleepLoading: false,
     sleepLoadError: '',

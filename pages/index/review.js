@@ -79,7 +79,9 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       const previous = this.data.dailyReview
       const draft = previous.date === date && !previous.saved ? previous : {}
       const draftMetrics = sleepLog.extractNightWakeMetrics(draft)
-      const draftAuto = draftMetrics.wakeCount !== null ? sleepLog.ratingFromWakeCount(draftMetrics.wakeCount) : ''
+      const draftAuto = draftMetrics.wakeCount !== null
+        ? sleepLog.ratingFromWakeCount(draftMetrics.wakeCount, draftMetrics.firstHalfWakeCount, draftMetrics.secondHalfWakeCount)
+        : ''
       const draftManual = Boolean(draft.ratingManual && draftAuto && draft.rating && draft.rating !== draftAuto)
       const draftRating = draftManual ? draft.rating : (draftAuto || draft.rating || '')
       const draftMeta = sleepLog.getNightRatingMeta(draftRating)
@@ -146,7 +148,7 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       const review = this.data.dailyReview
       const halves = sleepLog.normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
       if (!halves.valid || !halves.hasBreakdown) return
-      const rating = sleepLog.ratingFromWakeCount(halves.total)
+      const rating = sleepLog.ratingFromWakeCount(halves.total, halves.first, halves.second)
       const meta = sleepLog.getNightRatingMeta(rating)
       this.setData({
         dailyReview: {
@@ -216,7 +218,7 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
       const nextRating = sleepLog.nextNightRating(review.rating)
       const meta = sleepLog.getNightRatingMeta(nextRating)
       const autoRating = review.wakeCount !== null && review.wakeCount !== undefined
-        ? sleepLog.ratingFromWakeCount(review.wakeCount)
+        ? sleepLog.ratingFromWakeCount(review.wakeCount, review.firstHalfWakeCount, review.secondHalfWakeCount)
         : ''
       this.setData({
         dailyReview: {
@@ -281,7 +283,13 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
           const wakeCount = halves.valid && halves.hasBreakdown
             ? halves.total
             : sleepLog.normalizeWakeCount(review.wakeCount)
-          const autoRating = wakeCount !== null ? sleepLog.ratingFromWakeCount(wakeCount) : ''
+          const autoRating = wakeCount !== null
+            ? sleepLog.ratingFromWakeCount(
+              wakeCount,
+              halves.valid && halves.hasBreakdown ? halves.first : null,
+              halves.valid && halves.hasBreakdown ? halves.second : null
+            )
+            : ''
           const ratingManual = Boolean(review.ratingManual && autoRating && review.rating && review.rating !== autoRating)
           const payload = {
             date: todayDate,
@@ -306,7 +314,9 @@ function createReviewMethods({ dateUtil, feedingAudit, pageSnapshot, dailyReview
             const existingRating = sleepLog.getEffectiveNightRating(existing) || existing.rating || ''
             const existingMeta = sleepLog.getNightRatingMeta(existingRating)
             const existingMetrics = sleepLog.extractNightWakeMetrics(existing)
-            const existingAuto = existingMetrics.wakeCount !== null ? sleepLog.ratingFromWakeCount(existingMetrics.wakeCount) : ''
+            const existingAuto = existingMetrics.wakeCount !== null
+              ? sleepLog.ratingFromWakeCount(existingMetrics.wakeCount, existingMetrics.firstHalfWakeCount, existingMetrics.secondHalfWakeCount)
+              : ''
             this.setData({
               dailyReview: {
                 ...review,
