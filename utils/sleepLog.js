@@ -10,15 +10,15 @@ const SECOND_HALF_RANGE = '01:00–起床'
 
 const NIGHT_RATING_OPTIONS = [
   { value: 'good', label: '优', emoji: '🟢', color: '#38B764', desc: '总夜醒 0–1 次' },
-  { value: 'fair', label: '良', emoji: '🟡', color: '#F5B427', desc: '前/后半夜各 < 2 次' },
-  { value: 'poor', label: '差', emoji: '🔴', color: '#EE5D52', desc: '任一半夜 ≥ 2 次' }
+  { value: 'fair', label: '良', emoji: '🟡', color: '#F5B427', desc: '总 2–3 次且各半夜 ≤ 2 次' },
+  { value: 'poor', label: '差', emoji: '🔴', color: '#EE5D52', desc: '总 ≥ 4 次或单半夜 ≥ 3 次' }
 ]
 
 const NIGHT_WAKE_QUICK_OPTIONS = [
   { count: 0, label: '0次', rating: 'good' },
   { count: 1, label: '1次', rating: 'good' },
   { count: 2, label: '2次', rating: 'fair' },
-  { count: 3, label: '3次', rating: 'poor' },
+  { count: 3, label: '3次', rating: 'fair' },
   { count: 4, label: '4次', rating: 'poor' },
   { count: 5, label: '5次', rating: 'poor' }
 ]
@@ -95,13 +95,13 @@ function ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount)
   const halves = normalizeHalfWakeCounts(firstHalfWakeCount, secondHalfWakeCount)
   if (halves.valid && halves.hasBreakdown) {
     if (halves.total <= 1) return 'good'
-    if (halves.first < 2 && halves.second < 2) return 'fair'
+    if (halves.total <= 3 && halves.first <= 2 && halves.second <= 2) return 'fair'
     return 'poor'
   }
   const count = normalizeWakeCount(wakeCount)
   if (count === null) return ''
   if (count <= 1) return 'good'
-  if (count === 2) return 'fair'
+  if (count <= 3) return 'fair'
   return 'poor'
 }
 

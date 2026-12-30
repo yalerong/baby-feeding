@@ -235,11 +235,11 @@
           </view>
           <view class="cal-legend-item">
             <view class="cal-dot dot-fair"></view>
-            <text>良 各&lt;2次</text>
+            <text>良 2-3且各≤2</text>
           </view>
           <view class="cal-legend-item">
             <view class="cal-dot dot-poor"></view>
-            <text>差 任一半≥2</text>
+            <text>差 ≥4或单半≥3</text>
           </view>
         </view>
         <view class="cal-detail-switch {{sleepShowDetail ? 'on' : ''}}" bindtap="toggleSleepDetail">

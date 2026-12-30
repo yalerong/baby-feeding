@@ -79,7 +79,7 @@ async function testReviewSleep() {
   assert.strictEqual(page.data.dailyReview.wakeCount, 2)
   assert.strictEqual(page.data.dailyReview.halfWakeCompactText, '前1+后1')
   page.selectReviewHalfWake({ currentTarget: { dataset: { half: 'second', count: 2 } } })
-  assert.strictEqual(page.data.dailyReview.rating, 'poor')
+  assert.strictEqual(page.data.dailyReview.rating, 'fair')
   assert.strictEqual(page.data.dailyReview.wakeCount, 3)
   assert.strictEqual(page.data.dailyReview.halfWakeCompactText, '前1+后2')
   page.toggleReviewNoteTag({ currentTarget: { dataset: { tag: '喝夜奶' } } })
@@ -98,7 +98,7 @@ async function testReviewSleep() {
     familyCode: 'HOME-A',
     data: {
       date: env.today,
-      rating: 'poor',
+      rating: 'fair',
       wakeCount: 3,
       firstHalfWakeCount: 1,
       secondHalfWakeCount: 2,
