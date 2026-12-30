@@ -29,12 +29,12 @@
     </view>
   </view>
 
-  <!-- 昨晚夜醒详情（前半夜 + 后半夜自动评级：0-1优绿 / 前后各<2良黄 / 任一半>=2差红） -->
+  <!-- 昨晚夜醒详情（前半夜 + 后半夜自动评级：0-1优绿 / 2-3且各<=2良黄 / 总>=4或单半>=3差红） -->
   <view class="card night-card">
     <view class="night-head">
       <view>
         <view class="night-title">🌙 {{selectedDate === today ? '昨晚（' + nightDateShort + '晚）夜醒详情' : nightDate + ' 晚夜醒详情'}}</view>
-        <view class="night-sub">以 01:00 分前后半夜：0–1次优(绿) · 前后各&lt;2次良(黄) · 任一半≥2次差(红)</view>
+        <view class="night-sub">以 01:00 分前后半夜：0–1次优(绿) · 2–3次且各≤2良(黄) · ≥4次或单半≥3差(红)</view>
       </view>
       <text class="night-clear" wx:if="{{nightReady && summary.nightRating}}" bindtap="clearNightRating">清除</text>
     </view>

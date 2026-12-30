@@ -28,11 +28,11 @@ function parseWakeCount(value) {
 function ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount) {
   if (Number.isInteger(firstHalfWakeCount) && Number.isInteger(secondHalfWakeCount)) {
     if (wakeCount <= 1) return 'good'
-    if (firstHalfWakeCount < 2 && secondHalfWakeCount < 2) return 'fair'
+    if (wakeCount <= 3 && firstHalfWakeCount <= 2 && secondHalfWakeCount <= 2) return 'fair'
     return 'poor'
   }
   if (wakeCount <= 1) return 'good'
-  if (wakeCount === 2) return 'fair'
+  if (wakeCount <= 3) return 'fair'
   return 'poor'
 }
 
