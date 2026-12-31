@@ -1,17 +1,36 @@
 // 全仓静态与运行时契约守门测试：
 // 自动检查所有页面/组件的 WXML 事件绑定、wx:key="index" 误用、页面跳转路由、
-// 云函数名引用及拆分模块的同名方法冲突，防止“改一处坏另一处”。
+// 云函数名引用、拆分模块的同名方法冲突、全仓 JS 语法、云函数依赖锁、文件行数预算、
+// 孤儿目录及共享副本一致性，防止“改一处坏另一处”与结构腐化。
 const assert = require('assert')
+const crypto = require('crypto')
 const fs = require('fs')
+const Module = require('module')
 const path = require('path')
+const vm = require('vm')
 
 const ROOT = path.join(__dirname, '..')
 const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'))
 
+const MAX_PAGE_JS_LINES = 680
+const MAX_CLOUD_FN_JS_LINES = 650
+const EXPECTED_WX_SERVER_SDK = '4.0.2'
+const EXPECTED_SAX_VERSION = '1.8.1'
+
 const EVENT_ATTR_RE = /(?:^|[\s<])(?:(?:mut-)?(?:bind|catch):?(?:tap|longpress|longtap|touchstart|touchmove|touchend|touchcancel|input|change|confirm|blur|focus|error|load|submit|reset))="([^"]+)"/g
 const WX_KEY_INDEX_RE = /\bwx:key\s*=\s*["']index["']/
 const NAV_RE = /wx\.(navigateTo|redirectTo|reLaunch|switchTab)\(\s*\{\s*url:\s*['"`]([^'"`${}]+)/g
-const CALL_FN_RE = /callFunction\(\s*\{[\s\S]{0,120}?name:\s*['"]([a-zA-Z0-9_-]+)['"]/g
+const CALL_FN_EXPR_RE = /callFunction\(\s*\{[\s\S]{0,160}?name:\s*([^,\n}]+)/g
+
+function extractCalledCloudFunctions(text) {
+  const names = []
+  for (const match of text.matchAll(CALL_FN_EXPR_RE)) {
+    for (const lit of match[1].matchAll(/['"]([a-zA-Z0-9_-]+)['"]/g)) {
+      names.push(lit[1])
+    }
+  }
+  return names
+}
 
 function walkFiles(dir, extFilter) {
   const results = []
@@ -160,14 +179,121 @@ test('all static wx.cloud.callFunction names map to existing cloudfunctions/<nam
   const found = new Set()
   for (const file of jsFiles) {
     const text = fs.readFileSync(file, 'utf8')
-    for (const match of text.matchAll(CALL_FN_RE)) {
-      const fnName = match[1]
+    for (const fnName of extractCalledCloudFunctions(text)) {
       found.add(fnName)
       const entry = path.join(ROOT, 'cloudfunctions', fnName, 'index.js')
       assert.ok(fs.existsSync(entry), `${path.relative(ROOT, file)} calls missing cloud function "${fnName}"`)
     }
   }
   assert.ok(found.size >= 15, `expected at least 15 cloud function references, found ${found.size}`)
+})
+
+test('all repository JS files parse with valid syntax', () => {
+  const roots = ['pages', 'components', 'utils', 'cloudfunctions', 'scripts', 'tests']
+  const jsFiles = [
+    path.join(ROOT, 'app.js'),
+    ...roots.flatMap(dir => walkFiles(path.join(ROOT, dir), ['.js']))
+  ]
+  assert.ok(jsFiles.length >= 100, `expected at least 100 JS files, found ${jsFiles.length}`)
+  for (const file of jsFiles) {
+    const raw = fs.readFileSync(file, 'utf8')
+    const source = raw.startsWith('#!') ? raw.slice(raw.indexOf('\n') + 1) : raw
+    assert.doesNotThrow(
+      () => new vm.Script(Module.wrap(source), { filename: path.relative(ROOT, file) }),
+      `syntax error in ${path.relative(ROOT, file)}`
+    )
+  }
+})
+
+test('every cloud function locks wx-server-sdk@4.0.2 and sax@1.8.1 in dependencies and overrides', () => {
+  const cfRoot = path.join(ROOT, 'cloudfunctions')
+  const dirs = fs.readdirSync(cfRoot, { withFileTypes: true }).filter(entry => entry.isDirectory())
+  assert.ok(dirs.length >= 15, `expected at least 15 cloud functions, found ${dirs.length}`)
+  for (const dir of dirs) {
+    const pkgPath = path.join(cfRoot, dir.name, 'package.json')
+    assert.ok(fs.existsSync(pkgPath), `cloudfunctions/${dir.name} is missing package.json`)
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+    assert.strictEqual(
+      pkg.dependencies && pkg.dependencies['wx-server-sdk'],
+      EXPECTED_WX_SERVER_SDK,
+      `cloudfunctions/${dir.name}/package.json must lock dependencies["wx-server-sdk"] to ${EXPECTED_WX_SERVER_SDK}`
+    )
+    assert.strictEqual(
+      pkg.dependencies && pkg.dependencies.sax,
+      EXPECTED_SAX_VERSION,
+      `cloudfunctions/${dir.name}/package.json must lock dependencies.sax to ${EXPECTED_SAX_VERSION}`
+    )
+    assert.strictEqual(
+      pkg.overrides && pkg.overrides.sax,
+      EXPECTED_SAX_VERSION,
+      `cloudfunctions/${dir.name}/package.json must lock overrides.sax to ${EXPECTED_SAX_VERSION}`
+    )
+  }
+})
+
+test('no orphan page directories or unreferenced cloud function directories exist', () => {
+  const registeredPageDirs = new Set(appJson.pages.map(route => route.split('/')[1]))
+  const pageDirs = fs.readdirSync(path.join(ROOT, 'pages'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+  for (const dir of pageDirs) {
+    assert.ok(registeredPageDirs.has(dir), `pages/${dir} is not registered in app.json`)
+  }
+
+  const clientJs = [
+    path.join(ROOT, 'app.js'),
+    ...walkFiles(path.join(ROOT, 'pages'), ['.js']),
+    ...walkFiles(path.join(ROOT, 'components'), ['.js']),
+    ...walkFiles(path.join(ROOT, 'utils'), ['.js'])
+  ]
+  const referencedFns = new Set()
+  for (const file of clientJs) {
+    const text = fs.readFileSync(file, 'utf8')
+    for (const fnName of extractCalledCloudFunctions(text)) referencedFns.add(fnName)
+  }
+  const cfDirs = fs.readdirSync(path.join(ROOT, 'cloudfunctions'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+  for (const fnName of cfDirs) {
+    assert.ok(referencedFns.has(fnName), `cloudfunctions/${fnName} is never referenced by client code`)
+  }
+})
+
+test('page JS and cloud function JS files stay within single-file line-count budgets', () => {
+  for (const file of walkFiles(path.join(ROOT, 'pages'), ['.js'])) {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).length
+    assert.ok(
+      lines <= MAX_PAGE_JS_LINES,
+      `${path.relative(ROOT, file)} has ${lines} lines (budget: <= ${MAX_PAGE_JS_LINES}); split by responsibility via createXxxMethods(deps)`
+    )
+  }
+  for (const file of walkFiles(path.join(ROOT, 'cloudfunctions'), ['.js'])) {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).length
+    assert.ok(
+      lines <= MAX_CLOUD_FN_JS_LINES,
+      `${path.relative(ROOT, file)} has ${lines} lines (budget: <= ${MAX_CLOUD_FN_JS_LINES}); extract helpers to keep functions modular`
+    )
+  }
+})
+
+test('shared cloud function helper files stay byte-for-byte identical across copies', () => {
+  const cfFiles = walkFiles(path.join(ROOT, 'cloudfunctions'), ['.js'])
+  const byName = new Map()
+  for (const file of cfFiles) {
+    const base = path.basename(file)
+    if (base === 'index.js') continue
+    if (!byName.has(base)) byName.set(base, [])
+    byName.get(base).push(file)
+  }
+  for (const [base, files] of byName.entries()) {
+    if (files.length < 2) continue
+    const hashes = new Set(files.map(file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')))
+    assert.strictEqual(
+      hashes.size,
+      1,
+      `cloud function helper "${base}" drifted across copies: ${files.map(f => path.relative(ROOT, f)).join(', ')}`
+    )
+  }
 })
 
 test('split page sub-modules have no colliding method names', () => {

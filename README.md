@@ -87,29 +87,12 @@ module.exports = {
 
 `homeSummary` 聚合当天记录、昨日回顾和补剂状态。没有间隔建议缓存时，建议使用独立后台请求，不阻塞今日记录。聚合函数未部署时，首页会回退到现有独立接口。
 
-`initFamily`、`fixDates`、`fixFamilyCode` 均为已停用的历史一次性脚本，日常不需要部署，避免误调用后跨家庭改写记录。
+### 部署与升级要点
 
-### 从旧版升级
-
-- 本轮家庭记录修复需要先部署 `dailyCare`、`homeSummary`、`addRecord`、`updateRecord`、`getStats` 和 `sleepRecord`，再更新小程序。无需迁移历史记录。请让家人都使用新版，旧客户端仍可能提交整条旧记录。
-- 调理剂量只从真实历史带出，缺少历史时留空。状态未同步时先重试。首页同项目当日首次打卡会防重，确实需要新增另一次时用「再记」。快捷录入失败时直接重试沿用原时间和请求编号，修改输入后按新记录处理。若已退出页面或重启小程序，请先查看当天记录再补记。
-- 编辑喂养记录时，其他人改过同一字段会提示重新核对。未改动的项目保留家人最新内容。统计按日期、时间和记录 ID 分页，翻页期间新增的记录可在下次刷新时查看。
-- 本轮日常调理用药更新需更新前端并部署新增云函数 `dailyCare` 与更新后的 `homeSummary`。首次登记时会自动按需创建 `daily_care_records` 集合（建议权限设为「仅管理端可读写」）。首页底部新增「日常调理」入口，吃药期间可在页内开启「首页每日打卡提醒」（存在 `families.dailyCarePlan` 全家同步），停药后随时关闭不占首页空间；页内自动按日对照调理记录与大便情况，支持一键复制复诊摘要，并同步纳入儿保综合摘要与离线备份导出。
-- 首页核对奶量时补记昨晚睡眠，需先部署更新后的 `sleepRecord`，再更新小程序。首页通过 `createNightRating` 只补未填的评级，两人同时提交时保留先保存的评级和备注。需要更正时请进入「睡眠小睡」。原有记录无需迁移。
-- 本轮夜间睡眠轻量化更新需更新前端并部署更新后的 `sleepRecord`。白天小睡保留一键计时与时长补录，夜间睡眠改为「优 / 良 / 差」一键评级与可选备注（归属醒来当天，方便早起顺手打分），兼容保留旧的夜间时长记录，并同步进入儿保综合摘要与离线备份导出。
-- 本轮儿保、生长与备份更新需更新前端并部署更新后的 `growthRecord` 与 `milestoneRecord`。生长记录新增可选头围（cm）与 WHO 0–5 岁头围曲线、修复动态体重纵轴溢出提示、新增「去儿保综合摘要」一键复制；发育里程碑扩展至 6/9/12/15/18/24 个月；仓库新增离线数据备份导出脚本 `scripts/exportBackup.js`。
-- 本轮发热用药与睡眠追踪更新需更新前端并部署新增云函数 `healthRecord`、`sleepRecord` 以及更新后的 `homeSummary`。首次写入时会自动按需创建 `health_records` 与 `sleep_records` 集合（建议权限设为「仅管理端可读写」）。首页底部新增「发热用药」「睡眠小睡」入口，近 24 小时有发热或用药时首页顶部会自动展示提醒横幅。
-- 本轮日常体验与菜单联动更新需更新前端并部署 `addRecord`、`updateRecord`、`batchFeeding`、`homeSummary`（含更新后的 `validation.js`）。喂养记录新增通用备注 `note`；首页支持左右翻日、昨日审查直达与 7 天内疫苗轻提醒；辅食录入支持当日计划菜单一键填入；周菜单新增「采购清单」；统计页补充日均饮水与日均辅食。
-- 本轮日常可靠性修复需更新前端并部署 `batchVaccine`、`batchFeeding`、`getStats`、`deleteRecord`、`updateRecord`（后两个目录新增的 `photoCleanup.js` 需一并上传）。修改宝宝生日时疫苗页改为仅重算未接种且非手动调整的预计日期，保留已接种历史和自定义疫苗；删除或编辑去掉的照片改由云函数服务端清理，跨家长删除也能回收云存储。
-- 启用饮水记录前，先部署 `addRecord`、`updateRecord`、`batchFeeding`（包含各自的 `milkValidation.js`）和 `getStats`，再更新前端。旧云函数会忽略饮水量。用 `waterMl` 记录实际喝下的白水毫升数，`total` 仍只计算奶量。旧数据无需迁移。
-- 本轮数据一致性修复需更新前端，并部署 `addRecord`、`updateRecord`、`batchFeeding`、`batchVaccine`、`foodTrial`、`weeklyMenu`、`homeSummary`、`supplement`。`addRecord`、`updateRecord`、`batchFeeding` 目录新增的 `milkValidation.js` 也需一并上传。已有重复菜单或疫苗记录不会自动删除，以保留家长填写的信息。
-- 家人查看照片需要同时更新小程序前端并部署 `getRecords`（包含新增的 `photoUrls.js`）。照片仍保存原始 fileID；展示时由云函数读取当前家庭记录，为本应用 `feeding-photos/` 目录下的照片生成短期 HTTPS 链接。原有照片无需重新上传，加载失败时会受控刷新链接。
-- 更新前端后重新编译；本次云端读取优化还需要部署 `homeSummary`、`getRecords`、`getStats`。推送 GitHub 只更新仓库，Actions 只运行测试，不会自动部署微信云函数。
-- 各云函数独立安装依赖，`wx-server-sdk` 固定为 `4.0.2`，并在各自 `package.json` 的 `dependencies` 与 `overrides` 中同时把 `sax` 固定为 `1.8.1`，避免 `Nodejs16.13`（内置 `npm 8.1.2` 不支持 `overrides`）在云端安装时误装 `sax@2.0.0` 导致冷启动失败（`145 code exit unexpected`）。新增云函数时保留这两项配置，详见[腾讯云兼容性公告](https://docs.cloudbase.net/changelog/announcement/sax-2-nodejs16-function-deploy-issue)。
-- 首次部署、更新依赖或修复受影响的函数时，选择“云端安装依赖”。仅增量上传代码不会替换已安装的包。正常运行的函数可等下次部署时更新，无需启用已停用的维护入口。
-- 本地函数目录没有完整的 `node_modules` 时，不要选择“上传所有文件”。首页汇总使用 `homeSummary`，失败时会分别请求 `getRecords` 和 `supplement`。统计页使用 `getStats`，各函数需单独部署。若仍有 `145 code exit unexpected`，请按调用时间核对对应函数的云端启动日志。
-- 菜单草稿和跳转快照现按家庭与周隔离。无法确认归属的旧格式数据原样保留，但不会自动读入当前家庭；升级前有未保存菜单时，应先在旧版保存。
-- `config.local.js`、`project.private.config.json` 和运行状态目录 `.omx/` 不提交到 Git。仓库不包含可直接使用的个人云环境或家庭码。
+- **推送 GitHub 不会自动部署云函数**：GitHub Actions 仅运行自动测试；修改任意 `cloudfunctions/<name>/` 代码后，需重新部署对应云函数并重新编译小程序。
+- **Nodejs16.13 依赖锁**：各云函数独立安装依赖，均已在 `package.json` 的 `dependencies` 与 `overrides` 中固定 `wx-server-sdk@4.0.2` 与 `sax@1.8.1`，避免云端安装误装 `sax@2.0.0` 导致冷启动失败（`145 code exit unexpected`，详见[腾讯云兼容性公告](https://docs.cloudbase.net/changelog/announcement/sax-2-nodejs16-function-deploy-issue)）。首次部署或更新依赖时选择「云端安装依赖」，本地无完整 `node_modules` 时不要选择「上传所有文件」。
+- **本地私有文件**：`config.local.js`、`project.private.config.json` 和 `.omx/` 不提交到 Git，仓库不含个人云环境或家庭码。
+- 完整的历史版本变更与分轮升级说明见 [CHANGELOG.md](CHANGELOG.md)，代码与协作规范见 [AGENTS.md](AGENTS.md)。
 
 ## 云数据库集合
 
@@ -214,6 +197,6 @@ scripts/         离线维护工具
 .github/         自动测试工作流
 ```
 
-相关文档：[性能优化记录](docs/performance-optimization.md) · [里程碑调研记录](docs/milestone-research.md)
+相关文档：[开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [性能优化记录](docs/performance-optimization.md) · [里程碑调研记录](docs/milestone-research.md)
 
 仓库地址：[yalerong/baby-feeding](https://github.com/yalerong/baby-feeding)
