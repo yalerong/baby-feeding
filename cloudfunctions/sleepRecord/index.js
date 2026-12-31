@@ -1,5 +1,10 @@
 const cloud = require('wx-server-sdk')
 const crypto = require('crypto')
+const {
+  MAX_NIGHT_WAKE_COUNT,
+  normalizeWakeCount: parseWakeCount,
+  ratingFromWakeCount
+} = require('./sleepRatingRule.js')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 const _ = db.command
@@ -8,33 +13,8 @@ const COLLECTION = 'sleep_records'
 const PAGE_SIZE = 200
 const MAX_RECORDS = 1000
 const MAX_SLEEP_MINUTES = 24 * 60
-const MAX_NIGHT_WAKE_COUNT = 30
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const NIGHT_RATINGS = ['good', 'fair', 'poor']
-
-function parseWakeCount(value) {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) && value >= 0 && value <= MAX_NIGHT_WAKE_COUNT ? value : null
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!/^\d+$/.test(trimmed)) return null
-    const num = Number(trimmed)
-    return Number.isSafeInteger(num) && num >= 0 && num <= MAX_NIGHT_WAKE_COUNT ? num : null
-  }
-  return null
-}
-
-function ratingFromWakeCount(wakeCount, firstHalfWakeCount, secondHalfWakeCount) {
-  if (Number.isInteger(firstHalfWakeCount) && Number.isInteger(secondHalfWakeCount)) {
-    if (wakeCount <= 1) return 'good'
-    if (wakeCount <= 3 && firstHalfWakeCount <= 2 && secondHalfWakeCount <= 2) return 'fair'
-    return 'poor'
-  }
-  if (wakeCount <= 1) return 'good'
-  if (wakeCount <= 3) return 'fair'
-  return 'poor'
-}
 
 function ongoingDocId(familyCode) {
   return `sleep_ongoing_${crypto.createHash('sha256').update(String(familyCode)).digest('hex')}`

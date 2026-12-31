@@ -19,7 +19,11 @@
   - 子模块顶部不得直接 `require` 有状态或测试会重建/拦截的工具（如 `pageSnapshot`、`dateUtil`、`sleepLog`、`chartCanvas`），必须通过 `deps` 注入，保证单测刷新模块缓存时无状态残留；
   - 新增拆分模块时，同步把互斥校验加进 `tests/repoContracts.test.js`。
 - **禁止复制粘贴后各自漂移**：
-  - 云函数间共用的 helper（如 `milkValidation.js`、`validation.js`、`photoCleanup.js`、`fetchAll.js`、`reviewId.js`）以及跨前后端共用的核心规则，必须保持单一真源并同步一致（CI 自动校验字节一致）。
+  - 跨云函数或前后端共用的核心逻辑统一放在 `shared/` 单一真源目录（如 `milkValidation.js`、`validation.js`、`photoCleanup.js`、`fetchAll.js`、`reviewId.js`、`sleepRatingRule.js`），并在 `scripts/syncShared.js` 中声明目标路径；
+  - 修改真源后运行 `npm run sync-shared` 同步各副本，`npm test` 会通过 `checkShared()` 强制校验所有副本与真源字节完全一致。
+- **新功能公共封装**：
+  - 新增页面或云函数调用优先复用 `utils/cloudCall.js`（统一 `familyCode` 透传、拆包 `result.success` 与错误对象）；
+  - 新增单元测试优先复用 `tests/helpers/wxMock.js`（统一 `wx` / `Page` / `Component` 模拟），减少测试样板。
 
 ## 3. 微信云函数部署与依赖锁
 
@@ -46,6 +50,7 @@
 
 ```bash
 npm test
+npm run check-shared   # 修改 shared/ 后用 npm run sync-shared 同步副本
 ```
 
 `npm test` 会运行全部回归测试及 `tests/repoContracts.test.js` 全仓守门（WXML 事件绑定、路由、云函数引用、依赖锁、语法、文件行数上限、共享副本一致性、孤儿目录检查）。修改记录统一追加到 `CHANGELOG.md`，保持 `README.md` 简洁。

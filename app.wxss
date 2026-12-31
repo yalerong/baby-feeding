@@ -1,6 +1,20 @@
 page {
-  background-color: #FFFAF5;
-  color: #4A4A4A;
+  --color-primary: #76C393;
+  --color-primary-border: #CFECD9;
+  --color-bg: #FFFAF5;
+  --color-surface: #FFFFFF;
+  --color-text: #4A4A4A;
+  --color-text-muted: #8C857D;
+  --color-text-subtle: #B0A89F;
+  --color-good: #38B764;
+  --color-fair: #F5B427;
+  --color-poor: #EE5D52;
+  --color-danger: #D9534F;
+  --radius-card: 24rpx;
+  --radius-btn: 20rpx;
+  --radius-pill: 999rpx;
+  background-color: var(--color-bg);
+  color: var(--color-text);
 }
 
 .container {
@@ -8,17 +22,17 @@ page {
 }
 
 .card {
-  background: #fff;
-  border-radius: 24rpx;
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
   padding: 32rpx;
   margin-bottom: 24rpx;
   box-shadow: 0 6rpx 20rpx rgba(118, 195, 147, 0.10);
 }
 
 .btn-primary {
-  background: #76C393;
+  background: var(--color-primary);
   color: #fff;
-  border-radius: 20rpx;
+  border-radius: var(--radius-btn);
   height: 92rpx;
   line-height: 92rpx;
   font-size: 32rpx;
@@ -32,14 +46,14 @@ page {
 }
 
 .btn-secondary {
-  background: #fff;
-  color: #76C393;
-  border-radius: 20rpx;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  border-radius: var(--radius-btn);
   height: 92rpx;
   line-height: 92rpx;
   font-size: 30rpx;
   text-align: center;
-  border: 2rpx solid #CFECD9;
+  border: 2rpx solid var(--color-primary-border);
   margin-top: 20rpx;
 }
 
@@ -49,7 +63,7 @@ page {
 
 .empty-tip {
   text-align: center;
-  color: #B0A89F;
+  color: var(--color-text-subtle);
   padding: 60rpx 0;
   font-size: 28rpx;
   line-height: 1.6;
@@ -66,4 +80,61 @@ page {
   font-size: 24rpx;
   color: #C9BFB5;
   margin-top: 12rpx;
+}
+
+/* 公共轻量组件样式（供新页面及增量整理复用，统一 .ui- 前缀避免撞名） */
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 18rpx;
+  border-radius: var(--radius-pill);
+  font-size: 24rpx;
+  line-height: 1.4;
+  background: #F3F8F5;
+  color: var(--color-primary);
+}
+
+.ui-retry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+  border-radius: var(--radius-btn);
+  background: #FFF4F2;
+  border: 2rpx solid #F8C9C3;
+  color: #B9443A;
+  font-size: 26rpx;
+}
+
+.ui-retry-banner-btn {
+  flex-shrink: 0;
+  padding: 10rpx 24rpx;
+  border-radius: var(--radius-pill);
+  background: var(--color-poor);
+  color: #fff;
+  font-size: 24rpx;
+}
+
+.ui-modal-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 900;
+}
+
+.ui-modal-panel {
+  width: 640rpx;
+  max-width: 90vw;
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  padding: 36rpx 32rpx;
+  box-sizing: border-box;
 }
