@@ -337,16 +337,12 @@ test('supplement handles missing collection on get and deduplicates concurrent s
   assert.strictEqual(docs.length, 0)
 })
 
-for (const name of ['fixFamilyCode', 'fixDates', 'initFamily']) {
-  test(name + ' cannot rewrite any records through its retired cloud entrypoint', async () => {
-    const api = world(name)
-    const result = await api.main({ fromYear: '2025', toYear: '2026', familyCode: 'FAMILY' })
-    assert.strictEqual(result.success, false)
-    assert.strictEqual(result.error, 'MAINTENANCE_DISABLED')
-    assert.strictEqual(api.collections(), 0)
-    assert.strictEqual(api.docs.length, 0)
-  })
-}
+test('retired maintenance cloud entrypoints stay removed from cloudfunctions/', () => {
+  for (const name of ['fixFamilyCode', 'fixDates', 'initFamily']) {
+    const dir = path.join(__dirname, '..', 'cloudfunctions', name)
+    assert.strictEqual(fs.existsSync(dir), false, `retired maintenance cloud function "${name}" must not exist in cloudfunctions/`)
+  }
+})
 
 ;(async () => {
   let failed = 0
