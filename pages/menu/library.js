@@ -1,11 +1,8 @@
-// 菜谱库、菜单大厅与菜库筛选相关的方法。由 menu.js 通过 Object.assign 挂到 Page 上，方法名与 wxml 绑定保持一致。
+// 菜谱库、菜单大厅与菜库筛选相关的方法。由 menu.js 通过 createLibraryMethods(deps) + mergePageModules 合并到 Page 上。
 
-const dateUtil = require('../../utils/date.js')
-const menuData = require('../../utils/menuData.js')
-const menuShopping = require('../../utils/menuShopping.js')
-const menuStorage = require('../../utils/menuStorage.js')
-
-module.exports = {
+function createLibraryMethods(deps) {
+  const { dateUtil, menuData, menuShopping, menuStorage } = deps
+  return {
   // 家庭菜谱库：家长自己写过的菜，跨周复用
   loadLibraryDishes() {
     if (this._menuHidden) return Promise.resolve(false)
@@ -283,4 +280,7 @@ module.exports = {
       url: `/pages/menuDish/menuDish?weekStart=${this.data.weekStart}&dayIndex=${dayIndex}&mealType=${mealType}&dishIndex=${dishIndex}${custom}`
     })
   }
+  }
 }
+
+module.exports = { createLibraryMethods }

@@ -188,12 +188,13 @@ node scripts/repairFoodTrials.js feeding_records.json food_trials.json repair-ou
 
 ```text
 pages/           小程序页面
-utils/           日期、菜单、间隔审查、页面快照与家庭存储键
+utils/           日期、菜单、云调用封装、间隔审查、页面快照与家庭存储键
+shared/          跨云函数与跨端单一真源模块（经 npm run sync-shared 同步）
 cloudfunctions/  微信云函数
-tests/           Node.js 回归测试
+tests/           Node.js 回归测试与公共测试脚手架（tests/helpers/）
 components/      通用组件（photo-uploader 图片上传）
 docs/            性能对照与里程碑调研记录
-scripts/         离线维护工具
+scripts/         离线维护与共享源码同步工具（syncShared / exportBackup / repairFoodTrials）
 .github/         自动测试工作流
 ```
 

@@ -3,11 +3,16 @@ const menuData = require('../../utils/menuData.js')
 const familyRecordSync = require('../../utils/familyRecordSync.js')
 const foodUnlock = require('../../utils/foodUnlock.js')
 const menuRefresh = require('../../utils/menuRefresh.js')
+const menuShopping = require('../../utils/menuShopping.js')
 const menuStorage = require('../../utils/menuStorage.js')
-const trialMethods = require('./trial.js')
-const libraryMethods = require('./library.js')
+const { mergePageModules } = require('../../utils/mergePageModules.js')
+const { createTrialMethods } = require('./trial.js')
+const { createLibraryMethods } = require('./library.js')
 
-Page(Object.assign({}, trialMethods, libraryMethods, {
+const trialMethods = createTrialMethods({ menuData, foodUnlock })
+const libraryMethods = createLibraryMethods({ dateUtil, menuData, menuShopping, menuStorage })
+
+Page(mergePageModules('menu', trialMethods, libraryMethods, {
   data: {
     birthDate: '',
     today: '',

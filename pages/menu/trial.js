@@ -1,9 +1,8 @@
-// 食物试吃/解锁相关的方法。由 menu.js 通过 Object.assign 挂到 Page 上，方法名与 wxml 绑定保持一致。
+// 食物试吃/解锁相关的方法。由 menu.js 通过 createTrialMethods(deps) + mergePageModules 合并到 Page 上。
 
-const menuData = require('../../utils/menuData.js')
-const foodUnlock = require('../../utils/foodUnlock.js')
-
-module.exports = {
+function createTrialMethods(deps) {
+  const { menuData, foodUnlock } = deps
+  return {
   loadFoodTrials() {
     if (this._menuHidden) return Promise.resolve(false)
     const familyCode = wx.getStorageSync('familyCode') || 'FAMILY'
@@ -372,4 +371,7 @@ module.exports = {
       this.buildMonth(this.data.monthStart)
     }).catch(err => wx.showToast({ title: err.message || '恢复失败', icon: 'none' }))
   }
+  }
 }
+
+module.exports = { createTrialMethods }

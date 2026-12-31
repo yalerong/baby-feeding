@@ -8,6 +8,8 @@ const fs = require('fs')
 const Module = require('module')
 const path = require('path')
 const vm = require('vm')
+const { checkShared } = require('../scripts/syncShared.js')
+const { loadPageDef, loadComponentDef } = require('./helpers/wxMock.js')
 
 const ROOT = path.join(__dirname, '..')
 const appJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'))
@@ -21,10 +23,16 @@ const EVENT_ATTR_RE = /(?:^|[\s<])(?:(?:mut-)?(?:bind|catch):?(?:tap|longpress|l
 const WX_KEY_INDEX_RE = /\bwx:key\s*=\s*["']index["']/
 const NAV_RE = /wx\.(navigateTo|redirectTo|reLaunch|switchTab)\(\s*\{\s*url:\s*['"`]([^'"`${}]+)/g
 const CALL_FN_EXPR_RE = /callFunction\(\s*\{[\s\S]{0,160}?name:\s*([^,\n}]+)/g
+const CALL_CLOUD_EXPR_RE = /\bcallCloud\(\s*([^,\n)]+)/g
 
 function extractCalledCloudFunctions(text) {
   const names = []
   for (const match of text.matchAll(CALL_FN_EXPR_RE)) {
+    for (const lit of match[1].matchAll(/['"]([a-zA-Z0-9_-]+)['"]/g)) {
+      names.push(lit[1])
+    }
+  }
+  for (const match of text.matchAll(CALL_CLOUD_EXPR_RE)) {
     for (const lit of match[1].matchAll(/['"]([a-zA-Z0-9_-]+)['"]/g)) {
       names.push(lit[1])
     }
@@ -42,51 +50,6 @@ function walkFiles(dir, extFilter) {
     else if (!extFilter || extFilter.includes(path.extname(entry.name))) results.push(full)
   }
   return results
-}
-
-function loadPageDef(jsAbsPath) {
-  let captured = null
-  const prevPage = global.Page
-  const prevApp = global.getApp
-  const prevWx = global.wx
-  global.Page = def => { captured = def }
-  global.getApp = () => ({ globalData: {} })
-  global.wx = {
-    getStorageSync: () => '',
-    setStorageSync() {},
-    removeStorageSync() {},
-    setStorage({ success }) { if (success) success() },
-    removeStorage({ success }) { if (success) success() },
-    getSystemInfoSync: () => ({ windowWidth: 375, pixelRatio: 2 }),
-    showToast() {}, showLoading() {}, hideLoading() {}, showModal() {},
-    navigateTo() {}, navigateBack() {}, switchTab() {},
-    cloud: { callFunction: () => Promise.resolve({ result: { success: true } }) }
-  }
-  try {
-    delete require.cache[require.resolve(jsAbsPath)]
-    require(jsAbsPath)
-  } finally {
-    global.Page = prevPage
-    global.getApp = prevApp
-    global.wx = prevWx
-  }
-  return captured
-}
-
-function loadComponentDef(jsAbsPath) {
-  let captured = null
-  const prevComponent = global.Component
-  const prevWx = global.wx
-  global.Component = def => { captured = def }
-  global.wx = { getStorageSync: () => '', setStorageSync() {}, showToast() {} }
-  try {
-    delete require.cache[require.resolve(jsAbsPath)]
-    require(jsAbsPath)
-  } finally {
-    global.Component = prevComponent
-    global.wx = prevWx
-  }
-  return captured
 }
 
 function extractHandlers(wxmlText) {
@@ -189,7 +152,7 @@ test('all static wx.cloud.callFunction names map to existing cloudfunctions/<nam
 })
 
 test('all repository JS files parse with valid syntax', () => {
-  const roots = ['pages', 'components', 'utils', 'cloudfunctions', 'scripts', 'tests']
+  const roots = ['pages', 'components', 'utils', 'shared', 'cloudfunctions', 'scripts', 'tests']
   const jsFiles = [
     path.join(ROOT, 'app.js'),
     ...roots.flatMap(dir => walkFiles(path.join(ROOT, dir), ['.js']))
@@ -276,7 +239,10 @@ test('page JS and cloud function JS files stay within single-file line-count bud
   }
 })
 
-test('shared cloud function helper files stay byte-for-byte identical across copies', () => {
+test('shared/ single-source modules and all synced copies stay byte-for-byte identical', () => {
+  const report = checkShared(ROOT)
+  assert.strictEqual(report.ok, true, `shared sync drift detected: ${JSON.stringify(report)}`)
+
   const cfFiles = walkFiles(path.join(ROOT, 'cloudfunctions'), ['.js'])
   const byName = new Map()
   for (const file of cfFiles) {
@@ -297,11 +263,6 @@ test('shared cloud function helper files stay byte-for-byte identical across cop
 })
 
 test('split page sub-modules have no colliding method names', () => {
-  const menuTrial = require(path.join(ROOT, 'pages/menu/trial.js'))
-  const menuLibrary = require(path.join(ROOT, 'pages/menu/library.js'))
-  const menuOverlap = Object.keys(menuTrial).filter(k => Object.prototype.hasOwnProperty.call(menuLibrary, k))
-  assert.deepStrictEqual(menuOverlap, [], `pages/menu/trial.js and library.js overlap on: ${menuOverlap.join(', ')}`)
-
   const stubDeps = {
     dateUtil: require(path.join(ROOT, 'utils/date.js')),
     feedingAudit: require(path.join(ROOT, 'utils/feedingAudit.js')),
@@ -312,6 +273,7 @@ test('split page sub-modules have no colliding method names', () => {
     supplementSync: require(path.join(ROOT, 'utils/supplementSync.js')),
     dailyCare: require(path.join(ROOT, 'utils/dailyCare.js')),
     menuData: require(path.join(ROOT, 'utils/menuData.js')),
+    menuShopping: require(path.join(ROOT, 'utils/menuShopping.js')),
     solidFood: require(path.join(ROOT, 'utils/solidFood.js')),
     foodUnlock: require(path.join(ROOT, 'utils/foodUnlock.js')),
     menuStorage: require(path.join(ROOT, 'utils/menuStorage.js')),
@@ -327,6 +289,10 @@ test('split page sub-modules have no colliding method names', () => {
       }
     }
   }
+  assertDisjoint('pages/menu', [
+    ['trial', require(path.join(ROOT, 'pages/menu/trial.js')).createTrialMethods(stubDeps)],
+    ['library', require(path.join(ROOT, 'pages/menu/library.js')).createLibraryMethods(stubDeps)]
+  ])
   assertDisjoint('pages/index', [
     ['review', require(path.join(ROOT, 'pages/index/review.js')).createReviewMethods(stubDeps)],
     ['supplement', require(path.join(ROOT, 'pages/index/supplement.js')).createSupplementMethods(stubDeps)],

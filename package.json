@@ -2,6 +2,8 @@
   "name": "baby-feeding-tracker",
   "private": true,
   "scripts": {
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "sync-shared": "node scripts/syncShared.js",
+    "check-shared": "node scripts/syncShared.js --check"
   }
 }
